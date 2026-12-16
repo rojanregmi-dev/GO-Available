@@ -287,3 +287,91 @@ Only commit after the auth changes and checks are complete.
   then commit and open a PR. After merge, configure a real host, rotate the
   exposed Supabase secret key and weak test password, and run hosted smoke and
   load checks before claiming production readiness.
+
+## Frontend navigation and Discovery preview
+
+- Added a dev preview at `/?preview=discover` on `frontend/navigation`, based on the existing sign-in branch. Reused GO AVI’s navigation markup and category and time controls. The dashboard shows sample activities in a feed or on an illustrative map.
+- Matched the dashboard to sign-in with forest green, a green page background, bright white cards and controls, and small red accents. Rebuilt and verified the theme and existing interactions in Chrome at phone widths.
+- Verified the production build and checked the preview in Chrome at phone widths. Search, filters, bookmarks, map selection, and tab switching worked. The root page still opened sign-in.
+- Understanding to review: a navigation button sets the selected tab, and the dashboard renders the matching section. Teach-back is pending.
+- Commit status: not committed.
+- Next step: trace how the requested tab reaches the dashboard, then use the Discovery API contract to replace the sample feed in one increment.
+
+## 2026-11-14 - Discovery Service foundation
+
+### What was wrong
+
+The Discover preview only filtered a hardcoded sample list. There was no `services/discovery`, so the page could not load nearby activities from the backend.
+
+### What Discovery does now
+
+- Django service at `services/discovery`, with its own database, health and readiness checks, Supabase JWT auth, and CI.
+- Listings store the stable Account `user_id`. Discovery does not store profile names.
+- Public feed and nearby endpoints follow the GO AVI rules: other people's open listings only, hidden when closed, full, or past the end time. Nearby adds a bounding box plus haversine distance. GO AVI's feed did not filter by distance.
+- Create, update, close, and saved viewer location require a bearer token. The first write binds that sign-in to one GO account id.
+- The home preview at `/?preview=discover` loads `GET /api/v1/discovery/feed` and sends the browser timezone. Category, time, and search filters are applied by the API. Map pins use the listing coordinates.
+- Demo activities are the GO AVI San Marcos sample set, loaded with `python manage.py seed_demo_listings`.
+
+### Observed checks
+
+- Discovery tests: 21 passed.
+- Black, Django check, migration check, and OpenAPI schema validation passed.
+- Live feed on port 8001 returned the demo activities. In `America/Chicago` at about 9:17 PM, Today showed the two activities happening now. This Week also included the later plans.
+- Browser check at `http://127.0.0.1:5173/?preview=discover`: the feed loaded from the API, Earn narrowed it to the haircut, search for "trail" returned the trail walk, This Week showed six activities, and Map View drew a pin per activity. Communities still opened as a navigation preview.
+
+### Understanding to review
+
+A listing belongs to a GO `user_id`, but Discovery proves the caller with the Supabase JWT. Teach-back is pending.
+
+### Confirmed
+
+The preview run matched the logs: Today loaded 2 activities, Earn and search each loaded 1, and This Week loaded 6. Temporary diagnostics were removed after that.
+
+### Next step
+
+Create a real post from the Post tab. It is stored by Discovery and shown as a bubble around that person’s profile.
+
+## 2026-11-14 - Profile post bubbles
+
+- Added `GET /api/v1/discovery/profiles/<user_id>/listings` so a profile can list that person’s open posts, including their own. The public feed still hides the viewer’s own posts.
+- The Post tab creates a Discovery listing after sign-in. If the GO account does not exist yet, the page creates it from the signed-in email.
+- The Profile tab draws those posts as circular bubbles around the avatar, in the style of an Instagram story ring and TikTok profile bubbles.
+- The first preview attempt never reached Discovery. The browser had no sign-in session, and port 8000/8001 belonged to another Docker app. Preview posts now use a local identity, Discovery listens on 8011, and the browser is allowed to send the local user header.
+- A preview post titled “Night study” at “Library” was created and appeared as a bubble around the profile avatar.
+
+## 2026-11-14 - Messaging Service foundation
+
+- Starting point: the dashboard and Discovery API already supported the feed and profile post bubbles. The Messages tab was a preview, and `services/messaging` was a placeholder.
+- Added a separate Django service and PostgreSQL migration for private one-to-one conversations and text messages. Ported GO AVI’s participant, friendship, block, and text validation rules. Account resolves the sender’s identity by bearer token. Social owns the permission check.
+- Opening from either side reuses the same thread. Sending accepts a client message ID for safe retries, and message history supports paging. The README records the endpoints, rules, and local runtime.
+- Checks: all 6 API tests passed on PostgreSQL and SQLite. Tests exercise two users exchanging messages, outsider access, blocks, retries, pagination, and dependency outages. Account and Social responses were simulated in the tests. Django, migration, and OpenAPI checks passed.
+- Understanding to review: why the sender comes from the Account lookup and why a block is checked by Social. Teach-back is pending.
+- Commit status: not committed. Working branch: `frontend/navigation`, alongside existing dashboard and Discovery work.
+- Exact next step: implement Social’s messaging permission endpoint and verify with two signed-in accounts. Then connect the Messages tab to the service.
+
+## 2026-11-14 - Plans inside a conversation
+
+- Compared GO AVI’s `create_group_plan` and chat card rendering. Ported the title, optional time, and optional place to a plan card for GO A’s one-to-one conversations. The original uses plan cards in group chats.
+- `POST /api/v1/messaging/conversations/<id>/plans` stores a `PLAN_CARD` in the regular chat history. It uses the same participant, block, and retry checks as text. Existing messages remain readable as `TEXT`.
+- Checks: all 9 Messaging API tests passed on PostgreSQL and SQLite with simulated Account and Social responses. Verified that an existing text row survives the migration. OpenAPI validation and the migration drift check passed.
+- Understanding to review: a plan uses the same message history as a text reply, and its `kind` tells the frontend what to render. Teach-back is pending.
+- Commit status: not committed. Exact next step: add Social permission checks for two signed-in users, then wire chat and plan card rendering into the Messages tab. Group chats, polls, and availability checks remain future work.
+
+## 2026-11-14 - One-to-one Messaging in the dashboard
+
+- Ported friend request and block behavior from GO AVI into Social with its own PostgreSQL database. The request recipient can accept or decline. Messaging asks Social for permission with a server-side key. Account resolves the caller and provides public name and username lookups.
+- After sign-in, the dashboard opens at the app root. The Messages tab finds users by username, handles friend requests, and opens private conversations with text, plan cards, history, and block/unblock controls. The open chat refreshes automatically.
+- Verified the three services over HTTP with separate PostgreSQL databases and locally signed test accounts. Two isolated Chrome sessions sent and accepted a friend request, exchanged text and a plan card, and confirmed that blocking stopped further sends. Hosted Supabase sign-in was outside this test.
+- Understanding to review: Account authenticates the sender, Social decides who can message, and Messaging stores the thread and its contents. Commit status: not committed on `frontend/navigation`.
+- Exact next step: run the same flow with two hosted Supabase accounts, then port group chats, polls, and availability checks if needed.
+
+## 2026-11-14 - Party requests and shared group chat
+
+- Discovery now manages party requests, host approvals, and guest capacity. Messaging uses the approved roster for chat access. The first approval unlocks one group chat per activity, and web displays a pinned welcome card with the place, time, and member count.
+- Verified locally over HTTPS with Gunicorn in production mode and four separate PostgreSQL databases. One host and seven guests shared one conversation. Concurrent approvals gave one of two guests the last spot. Pending and declined visitors could not read or send, and existing direct messages still worked.
+- Two browser sessions completed a join request, host approval, welcome card, text, and plan. Discovery and Messaging regression suites, API schema checks, and the frontend build passed.
+- Built all four Docker images and verified that each loads its Gunicorn configuration without copying local `.env` files. All four local services reported ready after migrations.
+- The API contract and staging smoke steps cover web and iOS. The E2E check used a local signed token issuer. Verification with hosted Supabase and an iPhone remains a release check.
+- Local entry point: `http://127.0.0.1:5173/`. After signing in, guests request to join in Discover and the host accepts from **Messages → Parties**.
+- Git checkpoint: work is saved locally on `frontend/navigation` and is not committed. The last commit is `6b70af3`; the dashboard and service changes are in the working tree.
+- Exact next step: once a staging URL is available, follow the [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) with two hosted Supabase accounts. Verify the hosted web flow first, then repeat it on an iPhone build against the same API.
