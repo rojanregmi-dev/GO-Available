@@ -301,9 +301,13 @@ body {
     min-height: auto;
   }
 
+  .signin-card {
+    order: -1;
+  }
+
   .signin-brand {
-    min-height: clamp(19rem, 84vw, 30rem);
-    gap: 4rem;
+    min-height: 12rem;
+    gap: 1rem;
   }
 
   .signin-hero {
