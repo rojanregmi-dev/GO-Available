@@ -1,0 +1,80 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.test import TestCase
+from django.utils.dateparse import parse_datetime
+from rest_framework.test import APIClient
+
+from api.models import Listing
+from api.tests.test_discovery import listing_payload
+
+
+class PartyAccessTests(TestCase):
+    def setUp(self):
+        self.host, self.guest, self.other = (uuid4() for _ in range(3))
+        self.subjects = {user: uuid4() for user in (self.host, self.guest, self.other)}
+        callers = {str(user): user for user in self.subjects}
+        self.enterContext(
+            patch(
+                "api.views.parties.get_caller",
+                side_effect=lambda req: SimpleNamespace(
+                    user_id=callers[req.headers["Authorization"]]
+                ),
+            )
+        )
+        self.enterContext(
+            patch(
+                "api.views.parties.get_current_user_from_headers",
+                side_effect=lambda headers: SimpleNamespace(
+                    supabase_user_id=self.subjects[callers[headers["Authorization"]]]
+                ),
+            )
+        )
+        # The existing listing API accepts ISO timestamps and sets the owner.
+        data = listing_payload(self.host, capacity=1, filled_count=0)
+        for key in ("starts_at", "ends_at"):
+            data[key] = parse_datetime(data[key])
+        self.party = Listing.objects.create(
+            supabase_user_id=self.subjects[self.host], **data
+        )
+        self.base = f"/api/v1/discovery/listings/{self.party.pk}"
+
+    def client_for(self, user):
+        return APIClient(HTTP_AUTHORIZATION=str(user))
+
+    def test_only_accepted_guests_can_see_party_and_repeat_approval_keeps_count(self):
+        guest = self.client_for(self.guest)
+        host = self.client_for(self.host)
+        other = self.client_for(self.other)
+        request = guest.post(self.base + "/join-requests")
+        self.assertEqual(request.status_code, 201)
+        join_id = request.json()["id"]
+        other_request = other.post(self.base + "/join-requests")
+        self.assertEqual(other_request.status_code, 201)
+
+        decide = self.base + f"/join-requests/{join_id}/decision"
+        self.assertEqual(guest.get(self.base + "/party").status_code, 404)
+        self.assertEqual(
+            guest.post(decide, {"accept": True}, format="json").status_code, 404
+        )
+        self.assertEqual(
+            host.post(decide, {"accept": True}, format="json").status_code, 200
+        )
+        self.assertEqual(
+            host.post(decide, {"accept": True}, format="json").status_code, 200
+        )
+        accepted = guest.get(self.base + "/party").json()
+        self.assertEqual(accepted["member_ids"], [str(self.host), str(self.guest)])
+        self.assertTrue(accepted["chat_open"])
+
+        other_id = other_request.json()["id"]
+        denied = host.post(
+            self.base + f"/join-requests/{other_id}/decision",
+            {"accept": True},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 409)
+        self.assertEqual(other.get(self.base + "/party").status_code, 404)
+        self.party.refresh_from_db()
+        self.assertEqual(self.party.filled_count, 1)

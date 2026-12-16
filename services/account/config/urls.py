@@ -21,6 +21,7 @@ from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from api.views import create_account, health, me, ready
+from api.views.account_people import people
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -28,6 +29,7 @@ urlpatterns = [
     path("api/v1/ready", ready, name="ready"),
     path("api/v1/account/me", me, name="account-me"),
     path("api/v1/account", create_account, name="account-create"),
+    path("api/v1/account/people", people, name="account-people"),
 ]
 
 if settings.ENABLE_API_DOCS:
