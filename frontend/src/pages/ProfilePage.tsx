@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+import { DiscoveryCard } from "../components/DiscoveryCard";
+import { fetchProfileListings, type DiscoveryListing } from "../lib/discovery";
+
+export function ProfilePage({
+  userId,
+  name,
+  revision,
+  signedIn,
+  onCreate,
+}: {
+  userId: string | null;
+  name: string;
+  revision: number;
+  signedIn: boolean;
+  onCreate: () => void;
+}) {
+  const [items, setItems] = useState<DiscoveryListing[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    if (!userId) {
+      setItems([]);
+      setState("ready");
+      return;
+    }
+    const controller = new AbortController();
+    setState("loading");
+    fetchProfileListings(userId, controller.signal)
+      .then((next) => {
+        setItems(next);
+        setSelectedId(next[0]?.id ?? "");
+        setState("ready");
+      })
+      .catch((error: Error) => {
+        if (error.name === "AbortError") return;
+        setState("error");
+      });
+    return () => controller.abort();
+  }, [userId, revision]);
+
+  const selected = items.find((item) => item.id === selectedId) ?? items[0];
+  const label = name.trim() || "You";
+
+  return (
+    <section className="profile-panel">
+      <h1>{label}</h1>
+      <div className="profile-orbit" aria-label="Posts around your profile">
+        <div className={`profile-avatar ${items.length ? "profile-avatar-live" : ""}`} aria-hidden="true">
+          {initials(label)}
+        </div>
+        {items.map((item, index) => {
+          const radius = items.length === 1 ? 18 : 36;
+          const angle = (-90 + (360 / items.length) * index) * (Math.PI / 180);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="profile-bubble"
+              data-mode={item.mode}
+              data-photo={item.theme}
+              style={{ left: `${50 + radius * Math.cos(angle)}%`, top: `${50 + radius * Math.sin(angle)}%` }}
+              aria-pressed={selected?.id === item.id}
+              aria-label={item.title}
+              onClick={() => setSelectedId(item.id)}
+            >
+              {item.photo && (
+                <img src={`https://images.unsplash.com/photo-${item.photo}?auto=format&fit=crop&w=200&q=70`} alt="" onError={(event) => { event.currentTarget.hidden = true; }} />
+              )}
+              <span>{item.title}</span>
+            </button>
+          );
+        })}
+      </div>
+      {!userId && <p className="discovery-empty">Sign in to see your posts circle your profile.</p>}
+      {userId && state === "ready" && items.length === 0 && (
+        <p className="discovery-empty">No posts yet. A new post appears here as a bubble.</p>
+      )}
+      {state === "error" && <p className="discovery-empty" role="alert">Your posts could not be loaded.</p>}
+      {selected && <DiscoveryCard item={selected} saved={false} onSave={() => undefined} />}
+      <button className="post-submit" type="button" onClick={onCreate}>Create a post</button>
+    </section>
+  );
+}
+
+function initials(name: string) {
+  const letters = name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+  return letters || "GO";
+}

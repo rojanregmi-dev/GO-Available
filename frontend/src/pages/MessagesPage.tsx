@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { type GoAccount } from "../lib/account";
+import {
+  askToConnect, decideFriendship, findPerson, listConversations,
+  listRelationships, loadPeople, openConversation,
+  setBlocked, type Conversation, type Relationship,
+} from "../lib/messaging";
+import "../components/messaging.css";
+import { PartyInbox } from "./PartyInbox";
+import { Chat } from "../components/Chat";
+
+type Identity = { token: string; userId: string };
+
+export function MessagesPage({ token, userId }: { token: string | null; userId: string | null }) {
+  if (!token) return <section className="dashboard-section message-panel"><h1>Messages</h1><p><a href="/">Sign in</a> to chat with friends.</p></section>;
+  if (!userId) return <section className="dashboard-section message-panel"><h1>Messages</h1><p>Your GO account is needed to open Messages.</p></section>;
+  return <MessageTabs key={userId} token={token} userId={userId} />;
+}
+
+function MessageTabs({ token, userId }: Identity) {
+  const [parties, setParties] = useState(false);
+  return <>
+    <div className="message-tab-bar" role="group" aria-label="Message type">
+      <button type="button" aria-pressed={!parties} onClick={() => setParties(false)}>Direct messages</button>
+      <button type="button" aria-pressed={parties} onClick={() => setParties(true)}>Parties</button>
+    </div>
+    {parties ? <PartyInbox token={token} userId={userId} /> : <Inbox token={token} userId={userId} />}
+  </>;
+}
+
+function peerOf(chat: Conversation, userId: string) {
+  return chat.first_user_id === userId ? chat.second_user_id : chat.first_user_id;
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "Please try again.";
+}
+
+function Inbox({ token, userId }: Identity) {
+  const [people, setPeople] = useState<Record<string, GoAccount>>({});
+  const [relationships, setRelationships] = useState<Relationship[]>([]);
+  const [chats, setChats] = useState<Conversation[]>([]);
+  const [active, setActive] = useState<Conversation | null>(null);
+  const [result, setResult] = useState<GoAccount | null>(null);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const [connections, conversations] = await Promise.all([listRelationships(token), listConversations(token)]);
+    setRelationships(connections);
+    setChats(conversations);
+    const ids = [...new Set([...connections.map((row) => row.peer_user_id), ...conversations.map((chat) => peerOf(chat, userId))])];
+    const profiles = await loadPeople(token, ids);
+    setPeople(Object.fromEntries(profiles.map((person) => [person.user_id, person])));
+  }, [token, userId]);
+
+  useEffect(() => {
+    void refresh().catch((cause) => setError(errorText(cause)));
+  }, [refresh]);
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try { await action(); } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  }
+
+  function name(id: string) {
+    const person = people[id] ?? (result?.user_id === id ? result : null);
+    return person?.display_name || person?.username || "GO member";
+  }
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const username = String(new FormData(event.currentTarget).get("username")).trim().replace(/^@/, "");
+    if (!username) return;
+    void run(async () => {
+      setResult(null);
+      const [found] = await findPerson(token, username);
+      if (!found || found.user_id === userId) {
+        setStatus(found ? "That’s your account." : "No member with that username.");
+        return;
+      }
+      setResult(found);
+    });
+  }
+
+  function open(peer: string) {
+    void run(async () => {
+      const chat = await openConversation(token, peer);
+      setChats((previous) => [chat, ...previous.filter((row) => row.id !== chat.id)]);
+      setActive(chat);
+    });
+  }
+
+  function block(peer: string, blocked: boolean) {
+    void run(async () => {
+      await setBlocked(token, peer, blocked);
+      await refresh();
+      setStatus(blocked ? "Member blocked." : "Member unblocked.");
+    });
+  }
+
+  const activePeer = active && peerOf(active, userId);
+  const activeBlock = Boolean(relationships.find((row) => row.peer_user_id === activePeer)?.blocked_by_you);
+
+  return (
+    <section className="dashboard-section message-panel">
+      <h1>Messages</h1>
+      {error && <p role="alert" className="message-error">{error}</p>}
+      {status && <p role="status">{status}</p>}
+      {active && activePeer ? (
+        <Chat key={active.id} token={token} userId={userId} chat={active} peerName={name(activePeer)}
+          blocked={activeBlock} busy={busy} onBlock={() => block(activePeer, !activeBlock)}
+          onBack={() => { setActive(null); void run(refresh); }} />
+      ) : (
+        <>
+          <form className="message-search" onSubmit={search}>
+            <label>Find a friend <input name="username" placeholder="@username" maxLength={31} required /></label>
+            <button disabled={busy}>Find</button>
+          </form>
+          {result && <div className="message-person">
+            <span>{name(result.user_id)} <small>@{result.username}</small></span>
+            <button type="button" disabled={busy} onClick={() => void run(async () => {
+              await askToConnect(token, result.user_id);
+              setResult(null);
+              await refresh();
+              setStatus("Friend request sent.");
+            })}>Add friend</button>
+          </div>}
+          <div className="message-section-heading"><h2>Friends & requests</h2><button type="button" className="message-secondary" disabled={busy} onClick={() => void run(refresh)}>Refresh</button></div>
+          {relationships.length === 0 && <p>Add a friend to start a chat.</p>}
+          {relationships.map((row) => <div className="message-person" key={row.id}>
+            <span>{name(row.peer_user_id)}</span>
+            {row.blocked_by_you ? <button type="button" disabled={busy} onClick={() => block(row.peer_user_id, false)}>Unblock</button>
+              : row.status === "ACCEPTED" ? <button type="button" disabled={busy} onClick={() => open(row.peer_user_id)}>Chat</button>
+              : row.incoming ? <div className="message-actions">{[true, false].map((accept) =>
+                <button key={String(accept)} type="button" disabled={busy} onClick={() => void run(async () => {
+                  await decideFriendship(token, row.id, accept);
+                  await refresh();
+                })}>{accept ? "Accept" : "Decline"}</button>)}</div>
+              : <small>Request sent</small>}
+          </div>)}
+          <h2>Conversations</h2>
+          {chats.length === 0 && <p>Your chats will appear here.</p>}
+          {chats.map((chat) => <div className="message-person" key={chat.id}>
+            <button className="message-secondary" type="button" onClick={() => setActive(chat)}>{name(peerOf(chat, userId))}</button>
+          </div>)}
+        </>
+      )}
+    </section>
+  );
+}
