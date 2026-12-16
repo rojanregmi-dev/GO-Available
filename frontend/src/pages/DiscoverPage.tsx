@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react";
+import { FeedModeTabs, TimeTabs } from "../components/Chips";
+import { DiscoveryCard } from "../components/DiscoveryCard";
+import { fetchDiscoveryFeed, type DiscoveryListing } from "../lib/discovery";
+import { requestToJoin } from "../lib/parties";
+import { feedTabLabel, type FeedMode } from "../lib/labels";
+
+export function DiscoverPage({ revision = 0, token, userId }: { revision?: number; token?: string | null; userId?: string | null }) {
+  const [view, setView] = useState<"list" | "map">("list");
+  const [feedMode, setFeedMode] = useState<FeedMode>("ALL");
+  const [timeFilter, setTimeFilter] = useState("TODAY");
+  const [search, setSearch] = useState("");
+  const [items, setItems] = useState<DiscoveryListing[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setLoadState("loading");
+      fetchDiscoveryFeed({ mode: feedMode, period: timeFilter, query: search, signal: controller.signal })
+        .then((nextItems) => {
+          setItems(nextItems);
+          setSelectedId((current) => nextItems.some((item) => item.id === current) ? current : nextItems[0]?.id ?? "");
+          setLoadState("ready");
+        })
+        .catch((error: Error) => {
+          if (error.name === "AbortError") return;
+          setItems([]);
+          setLoadState("error");
+        });
+    }, 200);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [feedMode, timeFilter, search, revision]);
+
+  const selected = items.find((item) => item.id === selectedId) ?? items[0];
+
+  function renderCard(item: DiscoveryListing) {
+    return (
+      <DiscoveryCard key={item.id} item={item} saved={savedIds.includes(item.id)}
+        onSave={() => setSavedIds((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])}
+        join={item.mode === "ACTIVITY" && token && userId && userId !== item.user_id
+          ? <JoinParty token={token} listingId={item.id} /> : null}
+      />
+    );
+  }
+
+  const status = loadState === "loading"
+    ? "Loading activities"
+    : loadState === "error"
+      ? "Discovery is unavailable"
+      : `${items.length} nearby`;
+
+  return (
+    <>
+      <div className="discovery-intro">
+        <h1>Got <em>time?</em></h1>
+        <p>See what’s happening around you.</p>
+      </div>
+      <div className="discovery-controls">
+        <label className="discovery-search">
+          <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input type="search" aria-label="Search activities and places" placeholder="Search activities and places" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        <FeedModeTabs value={feedMode} onChange={setFeedMode} />
+        <TimeTabs dashboard value={timeFilter} onChange={setTimeFilter} />
+        <div className="feed-view-switch" role="group" aria-label="Browse view">
+          <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h.01M4 12h.01M4 18h.01M9 6h11M9 12h11M9 18h11" /></svg>
+            Feed View
+          </button>
+          <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" /></svg>
+            Map View
+          </button>
+        </div>
+      </div>
+
+      {view === "list" ? (
+        <>
+          <div className="discovery-results"><h2>Near you</h2><span>{status}</span></div>
+          <div className="discovery-feed">{items.map(renderCard)}</div>
+        </>
+      ) : (
+        <div className="discovery-map-area">
+          <div className="discovery-map" aria-label="Nearby activities">
+            <div className="discovery-map-water" aria-hidden="true" />
+            <div className="discovery-map-park" aria-hidden="true" />
+            <span className="discovery-map-label map-park">Riverside Park</span>
+            <span className="discovery-map-label map-campus">Campus</span>
+            <span className="discovery-map-demo">{status}</span>
+            <span className="discovery-map-you" aria-hidden="true" />
+            {items.map((item) => {
+              const [left, top] = pinPosition(item, items);
+              return (
+                <button key={item.id} type="button" className="discovery-pin" data-mode={item.mode}
+                  style={{ left: `${left}%`, top: `${top}%` }}
+                  aria-label={`${item.title}, ${feedTabLabel(item.mode)}`} aria-pressed={selected?.id === item.id}
+                  onClick={() => setSelectedId(item.id)}>
+                  <span aria-hidden="true">{item.mode === "EARN" ? "$" : item.mode === "MEET" ? "●" : "↗"}</span>
+                </button>
+              );
+            })}
+          </div>
+          {selected && renderCard(selected)}
+        </div>
+      )}
+      {loadState === "error" && <p className="discovery-empty" role="status">Discovery could not load. Start the Discovery service and refresh.</p>}
+      {loadState === "ready" && items.length === 0 && <p className="discovery-empty" role="status">No activities match these filters.</p>}
+    </>
+  );
+}
+
+function pinPosition(item: DiscoveryListing, items: DiscoveryListing[]) {
+  const latitudes = items.map((entry) => entry.latitude);
+  const longitudes = items.map((entry) => entry.longitude);
+  const latSpan = Math.max(...latitudes) - Math.min(...latitudes) || 1;
+  const lngSpan = Math.max(...longitudes) - Math.min(...longitudes) || 1;
+  const left = 16 + ((item.longitude - Math.min(...longitudes)) / lngSpan) * 68;
+  const top = 16 + ((Math.max(...latitudes) - item.latitude) / latSpan) * 68;
+  return [left, top];
+}
+
+
+function JoinParty({ token, listingId }: { token: string; listingId: string }) {
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function join() {
+    setBusy(true);
+    try {
+      const item = await requestToJoin(token, listingId);
+      setStatus({
+        PENDING: "Pending · See Messages → Parties",
+        ACCEPTED: "Accepted · Open Messages → Parties",
+        DECLINED: "Request declined",
+      }[item.status]);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not send your request.");
+      setBusy(false);
+    }
+  }
+  return <div className="party-join">
+    {!busy && <button type="button" onClick={() => void join()}>Request to join</button>}
+    <span role="status">{status || (busy ? "Sending…" : "")}</span>
+  </div>;
+}
