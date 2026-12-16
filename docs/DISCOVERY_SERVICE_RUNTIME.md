@@ -1,0 +1,64 @@
+# Discovery Service Runtime
+
+Discovery owns locations, search radius, and the public activity feed. It stores the stable Account `user_id` on each listing and does not store profile names or usernames.
+
+GO AVI's public discovery feed is the behavior reference: open listings from other people, hidden once they are closed, full, or past their end time. GO A adds an explicit nearby query. The reference feed did not filter by distance.
+
+## Local run
+
+From the repository root, with the project virtualenv active:
+
+```zsh
+cd services/discovery
+cp .env.example .env
+python manage.py migrate
+python manage.py seed_demo_listings
+python manage.py runserver 127.0.0.1:8011
+```
+
+The web preview reads `VITE_DISCOVERY_API_URL`, which defaults to `http://127.0.0.1:8011`.
+
+```zsh
+cd frontend
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/?preview=discover`.
+
+## API
+
+- `GET /api/v1/health`
+- `GET /api/v1/ready`
+- `GET /api/v1/discovery/feed?mode=&q=&period=&latitude=&longitude=&radius_meters=`
+- `GET /api/v1/discovery/nearby?latitude=&longitude=&radius_meters=`
+- `PUT /api/v1/discovery/location` and `GET /api/v1/discovery/location`
+- `GET /api/v1/discovery/profiles/<user_id>/listings`
+- `POST /api/v1/discovery/listings`
+- `GET` or `PATCH /api/v1/discovery/listings/<id>`
+- `POST /api/v1/discovery/listings/<id>/close`
+
+Feed and shared listing reads are public. Creating a listing, closing it, and saving a location require `Authorization: Bearer <supabase jwt>`. The first write binds that sign-in to one GO `user_id`.
+
+Pass `timezone` as an IANA name such as `America/Chicago` so Today and Tonight follow the viewer's clock. Without it, Discovery uses UTC.
+
+`period` follows the GO AVI home filters:
+
+- `NOW` — happening now
+- `TODAY` — now, later today, and tonight
+- `TONIGHT` — later today, from 5:00 PM
+- `THIS_WEEK` — the next seven days, including today
+
+Nearby uses a latitude/longitude bounding box, then a haversine distance check. The default radius is 8 km. No PostGIS extension is required.
+
+## Production
+
+```zsh
+cd services/discovery
+python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+```
+
+```zsh
+docker build -f services/discovery/Dockerfile .
+```
+
+Use a Discovery database that is separate from Account. `DATABASE_URL` is required. Production also requires `DJANGO_SECRET_KEY` and `SUPABASE_URL`. `ALLOW_DEV_AUTH_HEADER` only works when `DJANGO_DEBUG=true`.
