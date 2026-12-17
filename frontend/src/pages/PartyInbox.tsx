@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadPeople } from "../lib/messaging";
+import { loadPeople } from "../lib/account";
 import {
   decideJoin, getParty, listJoinRequests, listParties, openPartyChat,
   type JoinRequest, type Party, type PartyChat,

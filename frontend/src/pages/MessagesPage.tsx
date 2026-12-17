@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { type GoAccount } from "../lib/account";
+import { findPerson, loadPeople, type GoAccount } from "../lib/account";
+import { listConversations, openConversation, type Conversation } from "../lib/messaging";
 import {
-  askToConnect, decideFriendship, findPerson, listConversations,
-  listRelationships, loadPeople, openConversation,
-  setBlocked, type Conversation, type Relationship,
-} from "../lib/messaging";
+  askToConnect, decideFriendship, listRelationships, setBlocked, type Relationship,
+} from "../lib/social";
 import "../components/messaging.css";
 import { PartyInbox } from "./PartyInbox";
 import { Chat } from "../components/Chat";
