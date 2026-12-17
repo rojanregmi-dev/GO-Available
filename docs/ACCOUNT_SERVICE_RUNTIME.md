@@ -10,19 +10,14 @@ Gunicorn is the first production runtime for the Account Service.
 
 ## Local Development
 
-Use Django management commands from the Account Service directory:
+Run `make account` from the repository root to check the service and run its tests with isolated settings.
+
+Account uses a PostgreSQL sequence for user numbers. Create a separate `goa_account` database and configure `services/account/.env` from the example before migrating. For the web dashboard, use the port in the Vite proxy.
 
 ```zsh
 cd services/account
-../../.venv/bin/python manage.py check
-../../.venv/bin/python manage.py test
-```
-
-For local browser/API testing, Django's development server is still fine:
-
-```zsh
-cd services/account
-../../.venv/bin/python manage.py runserver 127.0.0.1:8000
+../../.venv/bin/python manage.py migrate
+../../.venv/bin/python manage.py runserver 127.0.0.1:8010
 ```
 
 ## Supabase Authentication Smoke Test
@@ -32,10 +27,11 @@ out of source control and out of chat. Store it only in the current terminal:
 
 ```zsh
 cd services/account
+export ACCOUNT_API_URL=http://127.0.0.1:8010/api/v1/account/me
 read -s SUPABASE_SMOKE_TEST_TOKEN
 export SUPABASE_SMOKE_TEST_TOKEN
 ../../.venv/bin/python scripts/account_auth_smoke_test.py
-unset SUPABASE_SMOKE_TEST_TOKEN
+unset SUPABASE_SMOKE_TEST_TOKEN ACCOUNT_API_URL
 ```
 
 The smoke test calls `GET /api/v1/account/me`. A `200` means the token
@@ -43,8 +39,7 @@ identified an existing GO account. A `404` means Supabase authentication
 succeeded but the GO account profile does not exist yet. A `401` means Django
 rejected the token.
 
-Use `ACCOUNT_API_URL` when testing a hosted Account Service instead of the
-default local URL:
+The standalone script defaults to port 8000. The example above overrides it for the dashboard. To test a hosted service, set the token again and supply the hosted URL.
 
 ```zsh
 ACCOUNT_API_URL=https://api.example.com/api/v1/account/me \
