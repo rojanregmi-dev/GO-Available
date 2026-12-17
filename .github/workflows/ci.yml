@@ -1,0 +1,93 @@
+name: GO A CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: ${{ matrix.service }}-service
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [account, discovery, social, messaging]
+
+    # Each matrix job runs on a separate runner with its own database.
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: goa_ci
+          POSTGRES_USER: goa_ci
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U goa_ci -d goa_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      GOA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+      SERVICE: ${{ matrix.service }}
+      DATABASE_URL: postgresql://goa_ci:ci-only-password@127.0.0.1:5432/goa_ci
+      DJANGO_SECRET_KEY: ci-only-secret-key
+      DJANGO_DEBUG: "false"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      SUPABASE_URL: https://ci.example.invalid
+      SUPABASE_JWT_AUDIENCE: authenticated
+      ALLOW_DEV_AUTH_HEADER: "false"
+      ENABLE_API_DOCS: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Run service checks and tests
+        run: make "$SERVICE" PYTHON=python GOA_CHECK_DATABASE_URL="$DATABASE_URL"
+      - name: Apply migrations to the CI database
+        run: cd "services/$SERVICE" && python manage.py migrate --noinput
+      - name: Build and smoke test the container
+        run: |
+          docker build -t goa-ci -f "services/$SERVICE/Dockerfile" .
+          docker run --detach --name goa-ci --network host \
+            --env DJANGO_SECRET_KEY --env DJANGO_DEBUG --env DJANGO_ALLOWED_HOSTS \
+            --env DATABASE_URL --env SUPABASE_URL --env SUPABASE_JWT_AUDIENCE \
+            --env ALLOW_DEV_AUTH_HEADER --env ENABLE_API_DOCS --env PORT=8000 goa-ci
+          trap 'docker logs goa-ci || true; docker rm -f goa-ci || true' EXIT
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:8000/api/v1/health
+          curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/ready
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: make web

@@ -219,3 +219,5 @@ def service_origin(name):
 
 
 ACCOUNT_SERVICE_URL = service_origin("ACCOUNT_SERVICE_URL")
+
+REDIS_URL = os.getenv("REDIS_URL", "").strip()

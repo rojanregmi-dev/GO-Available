@@ -1,118 +1,174 @@
-# GO A
+# GO Available
 
-GO A is the production rebuild of GO, using lessons from GO avi as the main reference for security, backend behavior, and load-tested patterns.
+<img align="right" src="frontend/public/go-available-activities.jpg" width="216" alt="Friends playing basketball, gardening, and exploring an outdoor market">
 
-## Product Direction
+**Find people and plans that fit your free time.**
 
-- Mobile app first.
-- Web app later uses the same backend APIs.
-- Supabase Auth proves who the user is.
-- Django services own GO business logic and data.
-- Each service owns its own PostgreSQL database.
+Have an hour between classes? Browse a pickup game, meet someone for coffee, or post a plan of your own. Choose when and where to meet, set a guest limit, and approve requests as they come in.
 
-## Service Ownership
+Once you accept the first guest, everyone on the approved list shares one chat. The time and place stay pinned, so the next person to join can catch up without asking the group to repeat the details.
 
-```text
-GO A
-├── Account Service
-│   └── Account PostgreSQL
-├── Discovery Service
-│   └── Discovery PostgreSQL
-├── Social Service
-│   └── Social PostgreSQL
-└── Messaging Service
-    └── Messaging PostgreSQL
+[Try the demo](#try-the-demo) · [Run the full app](#run-the-full-app) · [Architecture](#architecture) · [Checks](#checks)
+
+<br clear="right">
+
+## From an open spot to a group chat
+
+1. **Host a game.** Choose **Post → Activity**, enter *Pickup basketball* at *Rec Center*, pick **Now**, and leave two guest spots. Your post appears on your profile.
+2. **Find a game.** A second person opens **Home**, selects **Activities**, searches for *basketball*, and chooses **Request to join**. If Home was already open, refresh the feed or change a filter.
+3. **Choose the guests.** The host opens **Messages → Parties**, selects the game, and accepts a request. Only the host and accepted guests can open the chat.
+4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. The inbox shows the latest message and an unread count. Open the chat to see how many others are online and whether your message was delivered or read.
+5. **Fill a cancellation.** A full game stays in Discover with **Join waitlist**. When a guest leaves, the host picks someone from **Messages → Parties → Requests**. Nobody joins automatically.
+
+For a one-on-one conversation, search for a username in **Messages** and send a friend request. Once the other person accepts, either friend can open the chat.
+
+> **Current web build**
+>
+> The feed supports time, category, and text filters. The web client uses the public feed, so it can include your own posts and does not filter by distance. The map is illustrative. Communities and Notifications are navigation previews.
+
+## Try the demo
+
+Explore six sample listings with just the web app and Discovery. This local preview uses its own SQLite file. You can browse without PostgreSQL or a Supabase account.
+
+Use Python 3.10, Node.js 24, and npm. Run each terminal block from the repository root on macOS or Linux.
+
+### 1. Install dependencies
+
+```sh
+python3.10 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm --prefix frontend ci
 ```
 
-No service reads or writes another service's database directly.
+### 2. Start Discovery
 
-Account owns identity and profiles. Discovery serves the nearby feed and map and owns activity guest approvals. Social owns friend requests, friendships, and blocks. Messaging owns direct and party conversations, text messages, and chat plan cards.
+In the first terminal, run the following commands in a subshell so the demo settings expire when the server stops.
 
-## Identity Rule
-
-- `user_id`: internal stable UUID, never changes.
-- `user_number`: stable public account number, never changes.
-- `username`: public handle like Instagram, can change.
-- `display_name`: visible name, can change.
-
-Relationships, messages, ownership, blocks, and service records must use stable identity, not username.
-
-## Current Stack
-
-- Python 3.10.6 locally
-- Django 5.2
-- Django REST Framework
-- PostgreSQL per service
-- Supabase Auth with JWT verification in Account
-- Gunicorn for production WSGI runtime
-
-## Account Service Runtime
-
-Account Service local development still uses Django management commands.
-Production hosting should run the WSGI app with Gunicorn:
-
-```zsh
-cd services/account
-python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+```sh
+(
+  set -e
+  cd services/discovery
+  export PYTHON_DOTENV_DISABLED=1 DJANGO_DEBUG=true DATABASE_URL=sqlite:///preview.sqlite3
+  ../../.venv/bin/python manage.py migrate
+  ../../.venv/bin/python manage.py seed_demo_listings
+  ../../.venv/bin/python manage.py runserver 127.0.0.1:8011
+)
 ```
 
-The Account Service can also be built as a container:
+### 3. Open the web app
 
-```zsh
-docker build -f services/account/Dockerfile .
+In a second terminal, start Vite.
+
+```sh
+npm --prefix frontend run dev
 ```
 
-Runtime details are documented in [docs/ACCOUNT_SERVICE_RUNTIME.md](docs/ACCOUNT_SERVICE_RUNTIME.md).
+Open the [local Discover preview](http://127.0.0.1:5173/?preview=discover). Choose **This Week** and search for `trail`. You should see **Morning Trail Walk**. Switch to **Map View** to locate its pin. Rerun the seed command in the demo environment to refresh expired listings.
 
-Account production readiness is tracked in [docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md).
+## Run the full app
 
-The 4-month production roadmap is tracked in [docs/GO_A_4_MONTH_PRODUCTION_ROADMAP.md](docs/GO_A_4_MONTH_PRODUCTION_ROADMAP.md).
+For sign-in, posting, approvals, and chat, stop the preview servers and keep the dependencies installed above. Use PostgreSQL 16, Redis 7 for live updates, and a Supabase project with email links or Google sign-in enabled.
 
-Discovery runtime is documented in [docs/DISCOVERY_SERVICE_RUNTIME.md](docs/DISCOVERY_SERVICE_RUNTIME.md). Local Discovery listens on port 8011 so it does not collide with other apps on 8000 or 8001.
+<details>
+<summary><strong>Configure local databases and credentials</strong></summary>
 
-## Messaging Service
+Start PostgreSQL. On a fresh local installation, create one database per service. Skip any database that already exists.
 
-After signing in, open **Messages**, search for the other person by their GO username, and send a friend request. The recipient can refresh **Friends & requests**, accept, and open a chat. Use **Make a plan** to send a plan card with an optional time and place. Your username is shown under **Profile**.
+```sh
+createdb goa_account
+createdb goa_discovery
+createdb goa_social
+createdb goa_messaging
+```
 
-For a party, post an activity with a guest limit. Guests use **Request to join** in Discover. The host approves requests in **Messages → Parties**. The first approval unlocks one private group chat with a pinned time and place. Later guests join that same chat and can read its earlier messages. See [hosting, iOS API, and staging checks](docs/HOSTED_PARTY_CHAT.md).
+Copy the configuration templates. The commands preserve existing local files.
 
-| Endpoint | Behavior |
+```sh
+for service in account discovery social messaging
+do
+  cp -n "services/$service/.env.example" "services/$service/.env"
+done
+cp -n frontend/.env.example frontend/.env.local
+```
+
+| File | What to set |
 | --- | --- |
-| `GET /api/v1/messaging/conversations` | List the caller’s conversations, newest created first. |
-| `POST /api/v1/messaging/conversations` | Send a `peer_user_id` to open or reuse a conversation. |
-| `GET /api/v1/messaging/conversations/<id>/messages` | Read message history, newest first. |
-| `POST /api/v1/messaging/conversations/<id>/messages` | Send `body` and a client-generated UUID in `client_message_id`. |
-| `POST /api/v1/messaging/conversations/<id>/plans` | Share a plan card with `client_message_id`, `title`, and optional `planned_at` and `place`. |
+| Each service’s `.env` | Set `DATABASE_URL` to the corresponding PostgreSQL database, such as `postgresql:///goa_discovery`. Discovery’s example defaults to SQLite. Account requires PostgreSQL for its user number sequence. |
+| Account and Discovery | Set `SUPABASE_URL` to the same project origin. Replace the sample `DJANGO_SECRET_KEY` in each service with a unique local value. |
+| Discovery and Messaging | Set the same `REDIS_URL=redis://127.0.0.1:6379/0` in both services. Set Messaging’s `WS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173` for local development. |
+| Social and Messaging | Generate one random value with `openssl rand -hex 32` and set it as `SOCIAL_MESSAGING_KEY` in both services. Keep this key on the servers. |
+| `frontend/.env.local` | Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Leave the API URL overrides blank to use the [local proxies](frontend/vite.config.ts). |
 
-- Send a Supabase bearer token. Messaging asks Account for the caller’s stable `user_id`. Request fields and development headers cannot set the sender.
-- Only the two participants can view or send to a conversation. Other users receive `404`. A pair shares one conversation, regardless of who opens it.
-- Opening or reopening a conversation requires a friendship. A block in either direction prevents opening and sending. Existing participants can still read their message history.
-- Text is trimmed and must contain 1–6,000 characters. Retry a text message or plan with the same `client_message_id` and content to reuse the original. Reusing that ID with different content in the same thread returns `409`.
-- Plans follow the same access and block rules as text. They appear in the same history with `kind: "PLAN_CARD"` and a `payload` containing `title`, `planned_at`, and `place`. Text messages have `kind: "TEXT"` and `payload: null`. Plan titles and places are limited to 200 characters. Send times in ISO 8601 with a time zone offset; Messaging stores and returns them in UTC.
-- Both list endpoints accept `limit` from 1 to 200 (default 100) and `before` set to the last ID from the previous page. A cursor is valid only within the caller’s current list.
+Allow `http://127.0.0.1:5173/` as a redirect URL in Supabase. Keep local credentials out of Git. Only put public client settings in `VITE_*` variables.
 
-For local development, Account runs on 8010, Messaging on 8012, and Social on 8013. Create separate PostgreSQL databases named `goa_messaging` and `goa_social`. Use each service’s `.env.example` to create its `.env`, and set the same random `SOCIAL_MESSAGING_KEY` in both services. That key is server-side only. Start Social and Messaging in separate terminals:
+</details>
 
-```zsh
-cd services/social
-../../.venv/bin/python manage.py migrate
-../../.venv/bin/python manage.py runserver 127.0.0.1:8013
+<details>
+<summary><strong>Apply migrations and start the app</strong></summary>
+
+From the repository root, migrate each service.
+
+```sh
+for service in account discovery social messaging
+do
+  .venv/bin/python "services/$service/manage.py" migrate || break
+done
 ```
 
-```zsh
-cd services/messaging
-../../.venv/bin/python manage.py migrate
-../../.venv/bin/python manage.py runserver 127.0.0.1:8012
+Run each line in a **separate terminal** from the repository root. Skip the first line if Redis is already running. Messaging uses Uvicorn to serve HTTP and WebSockets together.
+
+```sh
+redis-server --bind 127.0.0.1 --port 6379
+.venv/bin/python services/account/manage.py runserver 127.0.0.1:8010
+.venv/bin/python services/discovery/manage.py runserver 127.0.0.1:8011
+.venv/bin/python services/social/manage.py runserver 127.0.0.1:8013
+(cd services/messaging && ../../.venv/bin/python -m uvicorn config.asgi:application --host 127.0.0.1 --port 8012 --reload)
+npm --prefix frontend run dev
 ```
 
-Account resolves identity via `GET /api/v1/account/me` and exposes public names and usernames through the signed-in `GET /api/v1/account/people` lookup. Social uses `GET/POST /api/v1/social/relationships` for the friendship list and requests, `POST /api/v1/social/relationships/<id>/decision` for acceptance or decline, and `PUT/DELETE /api/v1/social/blocks/<peer_user_id>` for blocks. The server-only `GET /api/v1/social/messaging-permission/<peer_user_id>` returns friendship and block flags to Messaging. If Messaging cannot verify permissions through Social, it returns `503` on opens and sends.
+Open [GO Available](http://127.0.0.1:5173/) in two separate browser profiles. Sign in with different accounts and try the [pickup game walkthrough](#from-an-open-spot-to-a-group-chat). Each backend exposes `/api/v1/health` for process health and `/api/v1/ready` for database connectivity.
 
-## First Foundation Goal
+</details>
 
-Create the Django foundation inside `services/account/`, then add the first Account Service health endpoint:
+## Architecture
 
-```text
-GET /api/v1/health
-```
+The React and TypeScript client calls four Django REST Framework services. Each service owns its PostgreSQL database. They exchange stable Account `user_id` values over HTTP, so changing a username preserves friendships, posts, and chat history.
 
-After that, add readiness checks, environment config, PostgreSQL, migrations, and Supabase JWT verification.
+| Component | Port | Responsibility | Guide |
+| --- | ---: | --- | --- |
+| [Web](frontend/src) | 5173 | Sign-in, feed, profiles, and chat | [API clients](frontend/src/lib) |
+| [Account](services/account) | 8010 | Verify Supabase tokens and resolve public profiles | [Runtime](docs/ACCOUNT_SERVICE_RUNTIME.md) |
+| [Discovery](services/discovery) | 8011 | Store listings, filter the feed, and manage guest approvals | [Feed API](docs/DISCOVERY_SERVICE_RUNTIME.md) |
+| [Messaging](services/messaging) | 8012 | Store messages, plans and receipts, serve live chat | [Chat API](docs/SOCIAL_AND_MESSAGING.md) |
+| [Social](services/social) | 8013 | Manage friendships, blocks, and direct messaging permissions | [Relationship API](docs/SOCIAL_AND_MESSAGING.md#service-dependencies) |
+
+**How do messages arrive?** Messaging saves each message in PostgreSQL. Redis then alerts the WebSocket workers serving the recipients. The web app [reconnects and fetches missed messages](frontend/src/hooks/useLiveInbox.ts) even if a live notification was lost. [Delivery and read receipts](docs/SOCIAL_AND_MESSAGING.md#live-updates-and-recovery) work with HTTP polling when Redis is unavailable.
+
+**Who can open a chat?** [Messaging](services/messaging/api/conversations/service.py) asks [Social](services/social/api/services/relationships.py) about friendship and blocks for direct chats. For a party, it checks [Discovery’s approved guest list](services/discovery/api/views/parties.py). The [party API guide](docs/HOSTED_PARTY_CHAT.md) covers the request sequence and staging checks.
+
+<details>
+<summary><strong>Follow a post through the code</strong></summary>
+
+1. [PostPage](frontend/src/pages/PostPage.tsx) collects the activity details. The [Discovery client](frontend/src/lib/discovery.ts) sends `POST /api/v1/discovery/listings`.
+2. The [listing view](services/discovery/api/views/listings.py) verifies the caller. The [service](services/discovery/api/services/listings.py) runs [validation](services/discovery/api/validation.py) and saves the listing.
+3. Another browser requests `GET /api/v1/discovery/feed`. Discovery keeps full activities visible for waitlisting, filters out closed or expired listings and [formats the response](services/discovery/api/serializers.py).
+4. [DiscoverPage](frontend/src/pages/DiscoverPage.tsx) stores the results in React state and renders a [card](frontend/src/components/DiscoveryCard.tsx) for each match.
+
+</details>
+
+## Checks
+
+With GNU Make and PostgreSQL running locally, use `make check` from the repository root. No hosted account is required. To include the Redis integration test, run `GOA_TEST_REDIS_URL=redis://127.0.0.1:6379/0 make check`. CI supplies a temporary Redis instance.
+
+| Command | Scope |
+| --- | --- |
+| `make check` | All backend checks, web client tests, and the production web build |
+| `make backend` | Black, Django checks, WSGI and ASGI imports, migration drift, OpenAPI validation, and tests |
+| `make account`, `make discovery`, `make social`, `make messaging` | One service |
+| `make web` | Client tests, TypeScript checks, and Vite build |
+
+Backend checks ignore service `.env` files. The default connection is `postgresql:///postgres`. Django needs permission to create and remove a temporary `test_postgres` database. Use `GOA_CHECK_DATABASE_URL` to select another local test instance.
+
+[GitHub Actions](.github/workflows/ci.yml) runs the checks for pull requests targeting `main` and pushes to `main`. Each backend job also applies migrations, builds its container, and checks both health endpoints.
+
+[Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) · [Roadmap](docs/GO_A_4_MONTH_PRODUCTION_ROADMAP.md) · [Development log](PROGRESS.md)

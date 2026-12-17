@@ -70,6 +70,11 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "APPEND_COMPONENTS": {
         "securitySchemes": {
+            "messagingKey": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-Messaging-Key",
+            },
             "bearerAuth": {
                 "type": "http",
                 "scheme": "bearer",

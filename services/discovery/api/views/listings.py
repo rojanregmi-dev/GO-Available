@@ -5,8 +5,8 @@ from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
 from api.clock import now as clock_now
+from api.serializers import serialize_listing
 from api.services.listings import (
-    ListingError,
     close_listing,
     create_listing,
     discovery_zone,
@@ -14,10 +14,10 @@ from api.services.listings import (
     list_feed,
     list_profile,
     period_for,
-    serialize_listing,
     update_listing,
 )
 from api.throttles import ListingWriteThrottle
+from api.validation import ListingError
 
 LISTING_SCHEMA = {
     "type": "object",
@@ -37,6 +37,7 @@ LISTING_SCHEMA = {
         "distance_meters": {"type": "integer", "nullable": True},
         "starts_at": {"type": "string", "format": "date-time"},
         "ends_at": {"type": "string", "format": "date-time"},
+        "capacity": {"type": "integer"},
         "spots_left": {"type": "integer"},
     },
 }

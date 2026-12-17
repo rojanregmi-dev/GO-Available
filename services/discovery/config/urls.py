@@ -15,7 +15,13 @@ from api.views import (
     ready,
 )
 
-from api.views.parties import decide_join_request, join_requests, parties, party_access
+from api.views.parties import (
+    decide_join_request,
+    join_requests,
+    parties,
+    party_access,
+    leave_party,
+)
 
 urlpatterns = [
     path("api/v1/discovery/parties", parties),
@@ -24,6 +30,10 @@ urlpatterns = [
     path(
         "api/v1/discovery/listings/<uuid:listing_id>/join-requests/<uuid:request_id>/decision",
         decide_join_request,
+    ),
+    path(
+        "api/v1/discovery/listings/<uuid:listing_id>/join-requests/<uuid:request_id>",
+        leave_party,
     ),
     path("admin/", admin.site.urls),
     path("api/v1/health", health, name="health"),

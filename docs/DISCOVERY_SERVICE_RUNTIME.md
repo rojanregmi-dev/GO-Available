@@ -2,7 +2,9 @@
 
 Discovery owns locations, search radius, and the public activity feed. It stores the stable Account `user_id` on each listing and does not store profile names or usernames.
 
-GO AVI's public discovery feed is the behavior reference: open listings from other people, hidden once they are closed, full, or past their end time. GO A adds an explicit nearby query. The reference feed did not filter by distance.
+GO AVI's public discovery feed is the behavior reference: open listings from other people, hidden once they are closed, full, or past their end time. GO A adds an explicit nearby query and keeps full activities visible until they close or expire. Other full listings stay hidden.
+
+An activity’s capacity counts guest spots. The host is separate. The last approval moves any remaining pending requests to the waitlist. A new request while full starts as `WAITLISTED`. A cancellation frees a spot, and the host decides whom to accept. Discovery locks the listing during each decision and records an admission ID for each approval. [Messaging](HOSTED_PARTY_CHAT.md) uses that ID to announce the new member once. Configure the same private `REDIS_URL` in both services for automatic inbox updates.
 
 ## Local run
 
@@ -10,13 +12,14 @@ From the repository root, with the project virtualenv active:
 
 ```zsh
 cd services/discovery
-cp .env.example .env
+cp -n .env.example .env
+# Set SUPABASE_URL and the database URL in .env before continuing.
 python manage.py migrate
 python manage.py seed_demo_listings
 python manage.py runserver 127.0.0.1:8011
 ```
 
-The web preview reads `VITE_DISCOVERY_API_URL`, which defaults to `http://127.0.0.1:8011`.
+From a second terminal at the repository root, start Vite. The web preview uses the Vite proxy at `/discovery-api`, which forwards to `http://127.0.0.1:8011`. Set `VITE_DISCOVERY_API_URL` to override it.
 
 ```zsh
 cd frontend
@@ -37,7 +40,7 @@ Open `http://127.0.0.1:5173/?preview=discover`.
 - `GET` or `PATCH /api/v1/discovery/listings/<id>`
 - `POST /api/v1/discovery/listings/<id>/close`
 
-Feed and shared listing reads are public. Creating a listing, closing it, and saving a location require `Authorization: Bearer <supabase jwt>`. The first write binds that sign-in to one GO `user_id`.
+Feed and shared listing reads are public. The current web feed sends time, search, and category filters without a viewer token or coordinates. It can include the viewer’s own posts and does not restrict distance. Authenticated feed requests exclude the viewer’s own posts. Creating a listing, closing it, and saving a location require `Authorization: Bearer <supabase jwt>`. The first write binds that sign-in to one GO `user_id`.
 
 Pass `timezone` as an IANA name such as `America/Chicago` so Today and Tonight follow the viewer's clock. Without it, Discovery uses UTC.
 

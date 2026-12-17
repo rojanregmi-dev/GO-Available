@@ -375,3 +375,22 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - Local entry point: `http://127.0.0.1:5173/`. After signing in, guests request to join in Discover and the host accepts from **Messages → Parties**.
 - Git checkpoint: work is saved locally on `frontend/navigation` and is not committed. The last commit is `6b70af3`; the dashboard and service changes are in the working tree.
 - Exact next step: once a staging URL is available, follow the [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) with two hosted Supabase accounts. Verify the hosted web flow first, then repeat it on an iPhone build against the same API.
+
+## 2026-12-16 — Service boundaries and repository checks
+
+- PRs #31 and #32 merged. The refactor starts at `33c6c7c` on `refactor/service-boundaries`.
+- Social separates HTTP, serializers, relationship rules, and Account calls. Discovery separates validation and response formatting from listing operations. The web client separates Account, Social, Messaging, and shared HTTP handling.
+- Added regression tests for people lookup, friendship and block rules, party chat access, and frontend client routing. Consolidated CI and added `make check`. The README maps screens to services and explains local setup.
+- Verification in a clean copy without service .env files passed 89 PostgreSQL-backed Django tests (45 Account, 23 Discovery, 9 Social, 12 Messaging), 5 web client tests, Black, Django checks, migration checks, strict OpenAPI validation, and the production web build. Fresh migrations succeeded for each service. Gunicorn returned 200 on all eight health and readiness requests. Docker was offline and the hosted Actions workflow has yet to run.
+- Understanding to review: trace a friend request from the page to the database. No new teach-back recorded. The current public web feed still omits viewer identity and radius.
+- Commit status: not committed. Next step: review the refactor and run the container checks in CI. Hosted two-account and iPhone checks remain outstanding.
+
+## 2026-12-16 — Host waitlists and live messaging
+
+- On `feat/live-messaging-waitlist`, full activities stay visible. Discovery locks the listing when approving a request, records each admission and lets guests leave. The host chooses who fills each open spot. Messaging rechecks access and uses the admission ID to announce a join once.
+- The direct and party inboxes show recent messages, unread counts and live updates. PostgreSQL keeps the shared history and per-user receipts. Redis alerts sockets after a commit and tracks tab presence. Reconnection and polling recover missed messages. See [message delivery](docs/SOCIAL_AND_MESSAGING.md#live-updates-and-recovery).
+- Local checks passed with `GOA_TEST_REDIS_URL=redis://127.0.0.1:16400/0 make check` using an isolated Redis instance. Account 45, Discovery 25, Social 9, Messaging 18 and web 7. Formatting, migrations, schema checks, TypeScript and production web build passed.
+- Four isolated test accounts, PostgreSQL, a local token issuer and two Messaging workers verified cross-worker delivery, matching order for concurrent sends, missed messages, repeated approvals, waitlist choice and revoked access. Headless Chrome checked direct and party previews, offline recovery, read state, host selection, persistent waitlist status and HTTP fallback with WebSockets blocked.
+- Applied Discovery 0003 and Messaging 0004 locally after backing up both development databases. Local Discovery still uses SQLite. All four readiness probes and the web app responded with 200. A bad token through the web proxy closed with 4401. This checkout has a local Redis executable in `.venv/bin`. After a restart, use `.venv/bin/redis-server --bind 127.0.0.1 --save '' --appendonly no` and the [startup instructions](README.md#run-the-full-app).
+- Understanding to review next time is how concurrent sends get ordered and why online presence alone cannot prove delivery. No new teach-back recorded.
+- Commit status is **not committed**. Next step is to trace one offline send through the pending API and its delivery and read receipts. Repeat the [staging check](docs/HOSTED_PARTY_CHAT.md#staging-check) with hosted Supabase, the production gateway and an iPhone before release.

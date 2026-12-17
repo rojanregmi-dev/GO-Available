@@ -9,6 +9,7 @@ import { previewIdentity } from "../lib/previewIdentity";
 import { ensureAccount, type GoAccount } from "../lib/account";
 import { BottomNavigation, type Tab } from "./BottomNavigation";
 import "./dashboard.css";
+import { LiveInbox, useLiveInbox } from "../hooks/useLiveInbox";
 
 const sectionTitles: Record<"communities" | "notifications", string> = {
   communities: "Communities",
@@ -42,11 +43,13 @@ export function Dashboard({ session }: { session: Session | null }) {
     };
   }, [user, token]);
 
+  const live = useLiveInbox(token, account?.user_id);
   const preview = previewIdentity();
   const profileUserId = account?.user_id ?? preview.userId;
   const displayName = account?.display_name || (typeof user?.user_metadata.display_name === "string" ? user.user_metadata.display_name : "") || "You";
 
   return (
+    <LiveInbox.Provider value={live}>
     <div className="dashboard">
       <header className="dashboard-header">
         <button className="dashboard-wordmark" type="button" aria-label="GO Available home" onClick={() => setTab("go")}>
@@ -70,7 +73,7 @@ export function Dashboard({ session }: { session: Session | null }) {
       </header>
       {signOutError && <p className="dashboard-auth-error" role="alert">Couldn’t sign out. Try again.</p>}
       <main className="dashboard-content">
-        <div hidden={tab !== "go"}><DiscoverPage revision={revision} token={token} userId={account?.user_id} /></div>
+        <div hidden={tab !== "go"}><DiscoverPage active={tab === "go"} revision={revision} token={token} userId={account?.user_id} /></div>
         {tab === "available" && (
           <PostPage
             token={token}
@@ -103,8 +106,9 @@ export function Dashboard({ session }: { session: Session | null }) {
           </section>
         )}
       </main>
-      <BottomNavigation tab={tab} setTab={setTab} />
+      <BottomNavigation tab={tab} setTab={setTab} unread={live.threads.reduce((n,t) => n+t.unread,0)} />
     </div>
+    </LiveInbox.Provider>
   );
 }
 

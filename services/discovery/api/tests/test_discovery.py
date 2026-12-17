@@ -144,7 +144,7 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
 
         self.assertEqual(response.status_code, 400)
 
-    def test_close_and_full_listings_leave_the_feed(self):
+    def test_closed_listings_leave_feed_but_full_activities_stay_visible(self):
         created = self._create(self.owner_auth, self.owner_account)
         full_owner = uuid.uuid4()
         self._create(
@@ -158,7 +158,8 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
         feed = self.client.get("/api/v1/discovery/feed?period=THIS_WEEK")
 
         self.assertEqual(closed.status_code, 200)
-        self.assertEqual(feed.json(), [])
+        self.assertEqual([item["title"] for item in feed.json()], ["Full table"])
+        self.assertEqual(feed.json()[0]["spots_left"], 0)
 
     def test_expired_listing_is_hidden(self):
         created = self._create(self.owner_auth, self.owner_account)

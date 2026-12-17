@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import UUID, uuid4
 
 from django.db import transaction
 from django.db.models import Q
@@ -11,6 +12,7 @@ from rest_framework.exceptions import (
 )
 
 from api.dependencies import get_messaging_permission, get_party_access
+from api.live import notify
 from api.models import Conversation, Message
 
 
@@ -30,7 +32,7 @@ def conversation_for(caller, conversation_id):
     if thread is None:
         raise NotFound("Conversation not found.")
     if thread.listing_id is not None:
-        get_party_access(caller, thread.listing_id)
+        sync_admissions(thread, get_party_access(caller, thread.listing_id))
     elif caller.user_id not in (thread.first_user_id, thread.second_user_id):
         raise NotFound("Conversation not found.")
     return thread
@@ -39,6 +41,7 @@ def conversation_for(caller, conversation_id):
 def open_party_conversation(caller, listing_id):
     party = get_party_access(caller, listing_id)
     thread, _created = Conversation.objects.get_or_create(listing_id=listing_id)
+    sync_admissions(thread, party)
     return thread, party
 
 
@@ -92,14 +95,7 @@ def send_message(
                 raise MessageConflict()
             return prior, False
 
-        latest_at = (
-            history.order_by("-created_at", "-id")
-            .values_list("created_at", flat=True)
-            .first()
-        )
-        created_at = timezone.now()
-        if latest_at is not None:
-            created_at = max(created_at, latest_at + timedelta(microseconds=1))
+        created_at = next_timestamp(history)
         message = history.create(
             conversation=thread,
             sender_user_id=caller.user_id,
@@ -109,4 +105,60 @@ def send_message(
             payload=payload,
             created_at=created_at,
         )
+        notify(
+            audience(conversation),
+            type="message",
+            conversation_id=thread.pk,
+            message_id=message.pk,
+        )
         return message, True
+
+
+def audience(thread):
+    if thread.listing_id is None:
+        return [thread.first_user_id, thread.second_user_id]
+    return thread.authorized_members
+
+
+def sync_admissions(thread, party):
+    # Discovery is the source of truth. Replay missed approvals even after Redis downtime.
+    thread.authorized_members = [UUID(user) for user in party["member_ids"]]
+    events = party.get("admissions", [])
+    if not events or thread.message_set.filter(admission_id=events[-1]["id"]).exists():
+        return
+    with transaction.atomic():
+        locked = Conversation.objects.select_for_update().get(pk=thread.pk)
+        applied = set(
+            locked.message_set.exclude(admission_id=None).values_list(
+                "admission_id", flat=True
+            )
+        )
+        for event in events:
+            if UUID(event["id"]) in applied:
+                continue
+            item = locked.message_set.create(
+                sender_user_id=event["user_id"],
+                client_message_id=uuid4(),
+                admission_id=event["id"],
+                kind=Message.Kind.JOIN,
+                body="joined the group",
+                created_at=next_timestamp(locked.message_set),
+            )
+            notify(
+                audience(thread),
+                type="message",
+                conversation_id=thread.pk,
+                message_id=item.pk,
+            )
+
+
+def next_timestamp(history):
+    latest_at = (
+        history.order_by("-created_at", "-id")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    created_at = timezone.now()
+    if latest_at is not None:
+        created_at = max(created_at, latest_at + timedelta(microseconds=1))
+    return created_at

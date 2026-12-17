@@ -13,6 +13,7 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/discovery-api/, ""),
       },
       "/messaging-api": {
+        ws: true,
         target: "http://127.0.0.1:8012",
         rewrite: (path) => path.replace(/^\/messaging-api/, ""),
       },

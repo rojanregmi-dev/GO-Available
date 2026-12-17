@@ -1,6 +1,6 @@
 export type Tab = "go" | "communities" | "available" | "inbox" | "profile" | "notifications";
 
-export function BottomNavigation({ tab, setTab }: { tab: Tab; setTab: (tab: Tab) => void }) {
+export function BottomNavigation({ tab, setTab, unread = 0 }: { tab: Tab; unread?: number; setTab: (tab: Tab) => void }) {
   return (
     <nav className="tab-bar tab-bar-five" aria-label="Primary">
       <button
@@ -67,7 +67,7 @@ export function BottomNavigation({ tab, setTab }: { tab: Tab; setTab: (tab: Tab)
             strokeLinejoin="round"
           />
         </svg>
-        Messages
+        <span>Messages {unread > 0 && <b className="chat-count">{unread}</b>}</span>
       </button>
       <button
         type="button"
