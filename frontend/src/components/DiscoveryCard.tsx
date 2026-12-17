@@ -23,7 +23,7 @@ export function DiscoveryCard({ item, saved, onSave, join }: {
         <h2>{item.title}</h2>
         <p><span aria-hidden="true">⌖</span> {item.place}</p>
         <p><span aria-hidden="true">◷</span> {item.time_label}</p>
-        <p className="discovery-detail">{item.detail}</p>
+        <p className="discovery-detail">{item.mode === "ACTIVITY" && !item.spots_left ? "Full · " + item.capacity + "/" + item.capacity : item.detail}</p>
         {join}
       </div>
       <button className="discovery-save" type="button" aria-label={`Save ${item.title}`} aria-pressed={saved} onClick={onSave}>

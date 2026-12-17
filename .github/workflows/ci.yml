@@ -21,6 +21,15 @@ jobs:
 
     # Each matrix job runs on a separate runner with its own database.
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
       postgres:
         image: postgres:16
         env:
@@ -36,6 +45,7 @@ jobs:
           --health-retries 5
 
     env:
+      GOA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
       SERVICE: ${{ matrix.service }}
       DATABASE_URL: postgresql://goa_ci:ci-only-password@127.0.0.1:5432/goa_ci
       DJANGO_SECRET_KEY: ci-only-secret-key

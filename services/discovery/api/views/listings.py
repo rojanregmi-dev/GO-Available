@@ -37,6 +37,7 @@ LISTING_SCHEMA = {
         "distance_meters": {"type": "integer", "nullable": True},
         "starts_at": {"type": "string", "format": "date-time"},
         "ends_at": {"type": "string", "format": "date-time"},
+        "capacity": {"type": "integer"},
         "spots_left": {"type": "integer"},
     },
 }

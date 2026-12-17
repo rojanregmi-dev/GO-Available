@@ -33,7 +33,12 @@ def _get_json(origin, path, authorization, dependency, *, headers=None):
     )
     try:
         with build_opener(NoRedirect()).open(request, timeout=3) as response:
-            return json.loads(response.read(64 * 1024))
+            # A party list or admission history can span many activities.
+            limit = 4 * 1024 * 1024 if dependency == "Discovery" else 64 * 1024
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError("Response too large")
+            return json.loads(raw)
     except HTTPError as exc:
         if dependency == "Account" and exc.code == 401:
             raise AuthenticationFailed("Invalid bearer token.") from exc
@@ -130,3 +135,22 @@ def exception_handler(exc, context):
             headers={"Retry-After": "5"},
         )
     return drf_exception_handler(exc, context)
+
+
+def accessible_parties(caller):
+    rows = _get_json(
+        settings.DISCOVERY_SERVICE_URL,
+        "/api/v1/discovery/parties",
+        caller.authorization,
+        "Discovery",
+    )
+    try:
+        return {
+            UUID(row["id"]): (
+                UUID(row["latest_join"]) if row.get("latest_join") else None
+            )
+            for row in rows
+            if row["chat_open"] is True and row["role"] in ("HOST", "ACCEPTED")
+        }
+    except (TypeError, KeyError, ValueError, AttributeError) as exc:
+        raise DependencyUnavailable("Invalid Discovery response.") from exc

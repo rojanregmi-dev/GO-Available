@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import api_view, throttle_classes
@@ -13,7 +13,8 @@ from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
 from api.clock import now
-from api.models import JoinRequest, Listing
+from api.models import Admission, JoinRequest, Listing
+from api.party_events import notify_party
 from api.party_identity import get_caller
 from api.throttles import ListingWriteThrottle
 
@@ -43,9 +44,19 @@ class PartyResponse(serializers.Serializer):
     role = serializers.ChoiceField(choices=["HOST", *Status.values])
     spots_left = serializers.IntegerField()
     chat_open = serializers.BooleanField()
+    latest_join = serializers.UUIDField(allow_null=True)
+    request_id = serializers.UUIDField(allow_null=True)
+    active = serializers.BooleanField()
+
+
+class AdmissionResponse(serializers.ModelSerializer):
+    class Meta:
+        model = Admission
+        fields = ["id", "user_id", "created_at"]
 
 
 class PartyAccessResponse(PartyResponse):
+    admissions = AdmissionResponse(many=True)
     member_ids = serializers.ListField(child=serializers.UUIDField())
 
 
@@ -74,12 +85,17 @@ def _party(listing, role, member_ids=None):
         "starts_at": listing.starts_at,
         "role": role,
         "spots_left": listing.capacity - listing.filled_count,
-        "chat_open": role in ("HOST", Status.ACCEPTED)
-        and (
-            len(member_ids) > 1
-            if member_ids is not None
-            else listing.join_requests.filter(status=Status.ACCEPTED).exists()
+        "active": listing.closed_at is None and listing.ends_at > now(),
+        "request_id": (
+            listing.my_requests[0].pk if getattr(listing, "my_requests", None) else None
         ),
+        "latest_join": (
+            getattr(listing, "latest_join", None)
+            if role in ("HOST", Status.ACCEPTED)
+            else None
+        ),
+        "chat_open": role in ("HOST", Status.ACCEPTED)
+        and (len(member_ids) > 1 if member_ids is not None else listing.has_guests),
     }
     if member_ids is not None:
         result["member_ids"] = member_ids
@@ -96,10 +112,10 @@ def _listing(listing_id, lock=False):
     return listing
 
 
-def _check_open(listing):
+def _check_open(listing, *, require_space=True):
     if listing.closed_at is not None or listing.ends_at <= now():
         raise Conflict("This party is closed.")
-    if listing.filled_count >= listing.capacity:
+    if require_space and listing.filled_count >= listing.capacity:
         raise Conflict("This party is full.")
 
 
@@ -113,6 +129,18 @@ def parties(request):
         .filter(
             Q(user_id=identity[0], supabase_user_id=identity[1])
             | Q(join_requests__user_id=identity[0])
+        )
+        .annotate(
+            has_guests=Exists(
+                JoinRequest.objects.filter(
+                    listing_id=OuterRef("pk"), status=Status.ACCEPTED
+                )
+            ),
+            latest_join=Subquery(
+                Admission.objects.filter(listing_id=OuterRef("pk"))
+                .order_by("-created_at", "-id")
+                .values("id")[:1]
+            ),
         )
         .distinct()
         .prefetch_related(
@@ -144,6 +172,9 @@ def party_access(request, listing_id):
     result = _party(
         row, "HOST" if is_host else Status.ACCEPTED, [row.user_id, *accepted]
     )
+    result["admissions"] = list(row.admissions.all())
+    if result["admissions"]:
+        result["latest_join"] = result["admissions"][-1].id
     return Response(PartyAccessResponse(result).data)
 
 
@@ -173,8 +204,12 @@ def join_requests(request, listing_id):
         existing = row.join_requests.filter(user_id=identity[0]).first()
         if existing is not None:
             return Response(JoinResponse(existing).data)
-        _check_open(row)
-        item = row.join_requests.create(user_id=identity[0])
+        _check_open(row, require_space=False)
+        status = (
+            Status.WAITLISTED if row.filled_count >= row.capacity else Status.PENDING
+        )
+        item = row.join_requests.create(user_id=identity[0], status=status)
+        notify_party(row)
     return Response(JoinResponse(item).data, status=201)
 
 
@@ -195,7 +230,7 @@ def decide_join_request(request, listing_id, request_id):
             raise NotFound("Join request not found.")
         if item.status == result:
             return Response(JoinResponse(item).data)
-        if item.status != Status.PENDING:
+        if item.status not in (Status.PENDING, Status.WAITLISTED):
             raise Conflict("This request already has a decision.")
         if result == Status.ACCEPTED:
             _check_open(row)
@@ -203,4 +238,32 @@ def decide_join_request(request, listing_id, request_id):
             row.save(update_fields=["filled_count", "updated_at"])
         item.status = result
         item.save(update_fields=["status"])
+        if result == Status.ACCEPTED:
+            Admission.objects.create(listing=row, user_id=item.user_id)
+            if row.filled_count >= row.capacity:
+                row.join_requests.filter(status=Status.PENDING).update(
+                    status=Status.WAITLISTED
+                )
+        notify_party(row)
     return Response(JoinResponse(item).data)
+
+
+@extend_schema(auth=BEARER, request=None, responses={204: None})
+@api_view(["DELETE"])
+@throttle_classes([ListingWriteThrottle])
+def leave_party(request, listing_id, request_id):
+    """Cancel only the caller's request. A stale retry cannot remove a new request."""
+    user_id, _ = _identity(request)
+    with transaction.atomic():
+        row = _listing(listing_id, lock=True)
+        item = row.join_requests.filter(pk=request_id, user_id=user_id).first()
+        if item is None:
+            return Response(status=204)
+        if item.status == Status.DECLINED:
+            raise Conflict("This request already has a decision.")
+        if item.status == Status.ACCEPTED:
+            row.filled_count -= 1
+            row.save(update_fields=["filled_count", "updated_at"])
+        item.delete()
+        notify_party(row, user_id)
+    return Response(status=204)

@@ -47,11 +47,13 @@ class Conversation(models.Model):
 class Message(models.Model):
     class Kind(models.TextChoices):
         TEXT = "TEXT", "Text"
+        JOIN = "JOIN", "Joined the group"
         PLAN_CARD = "PLAN_CARD", "Plan card"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE)
     sender_user_id = models.UUIDField()
+    admission_id = models.UUIDField(null=True, unique=True)
     client_message_id = models.UUIDField()
     body = models.CharField(max_length=MESSAGE_MAX_LENGTH)
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.TEXT)
@@ -68,8 +70,17 @@ class Message(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(kind="TEXT", payload__isnull=True)
-                    | models.Q(kind="PLAN_CARD", payload__isnull=False)
+                    models.Q(
+                        kind="TEXT", payload__isnull=True, admission_id__isnull=True
+                    )
+                    | models.Q(
+                        kind="JOIN", payload__isnull=True, admission_id__isnull=False
+                    )
+                    | models.Q(
+                        kind="PLAN_CARD",
+                        payload__isnull=False,
+                        admission_id__isnull=True,
+                    )
                 ),
                 name="messaging_message_kind_payload",
             ),
@@ -77,4 +88,22 @@ class Message(models.Model):
                 fields=["conversation", "sender_user_id", "client_message_id"],
                 name="messaging_unique_client_message",
             ),
+        ]
+
+
+class Receipt(models.Model):
+    """A delivery is confirmed by a recipient device, never inferred from presence."""
+
+    message = models.ForeignKey(
+        Message, on_delete=models.CASCADE, related_name="receipts"
+    )
+    user_id = models.UUIDField()
+    delivered_at = models.DateTimeField()
+    read_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user_id", "message"], name="one_receipt_per_recipient"
+            )
         ]

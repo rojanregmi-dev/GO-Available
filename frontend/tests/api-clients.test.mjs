@@ -82,3 +82,19 @@ test("an Account outage is not reported as a Messaging error", async (t) => {
   mockRequests(t, () => new Response(null, { status: 503 }));
   await assert.rejects(account.findPerson("test", "alice"), /This service is temporarily unavailable/);
 });
+
+test("offline catch-up acknowledges exact IDs from every page, in order", async (t) => {
+  const rows = Array.from({length: 51}, (_, index) => ({id: String(index)}));
+  const replies = [Response.json(rows.slice(0,50)),new Response(null,{status:204}),
+    Response.json(rows.slice(50)),new Response(null,{status:204})];
+  const calls = mockRequests(t, () => replies.shift());
+  await messaging.catchUp("test", {id:"group",pending:51}, new AbortController().signal);
+  assert.deepEqual(calls.map(({method})=>method),["GET","POST","GET","POST"]);
+  assert.deepEqual(calls[1].data.message_ids,rows.slice(0,50).map(row=>row.id));
+  assert.deepEqual(calls[3].data,{state:"delivered",message_ids:["50"]});
+});
+
+test("inbox previews distinguish a system event from a message", () => {
+  assert.equal(messaging.preview({kind:"JOIN",sender_user_id:"a"},"b","Alex"), "Alex joined the group");
+  assert.equal(messaging.preview({kind:"TEXT",body:"Hello",sender_user_id:"a"},"a"),"You: Hello");
+});

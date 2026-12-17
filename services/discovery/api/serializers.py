@@ -22,6 +22,7 @@ def serialize_listing(listing, period, distance_meters, zone=None):
         "distance_meters": None if distance_meters is None else round(distance_meters),
         "starts_at": listing.starts_at.isoformat(),
         "ends_at": listing.ends_at.isoformat(),
+        "capacity": listing.capacity,
         "spots_left": listing.capacity - listing.filled_count,
     }
 

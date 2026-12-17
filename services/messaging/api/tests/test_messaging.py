@@ -249,3 +249,70 @@ class MessagingTests(TestCase):
                 response = self.alice.post(url, {**data, **invalid}, format="json")
                 self.assertEqual(response.status_code, 400)
         self.assertEqual(Message.objects.count(), 0)
+
+    def test_receipts_are_per_recipient_and_never_skip_a_missing_message(self):
+        thread = self.open_conversation()
+        url = f"{BASE}/{thread}"
+        first = self.send(thread, body="one").json()["id"]
+        second = self.send(thread, body="two").json()["id"]
+
+        def ack(client, message_id, state="delivered"):
+            return client.post(
+                url + "/receipts",
+                {"message_ids": [message_id], "state": state},
+                format="json",
+            )
+
+        def summary():
+            with patch(
+                "api.conversations.delivery.accessible_parties", return_value={}
+            ):
+                return self.bob.get("/api/v1/messaging/inbox").json()["threads"][0]
+
+        self.assertEqual(summary()["pending"], 2)
+        self.assertEqual(summary()["last_message"]["body"], "two")
+        self.assertEqual(ack(self.bob, second).status_code, 204)
+        self.assertEqual(
+            [row["id"] for row in self.bob.get(url + "/pending").json()], [first]
+        )
+        self.assertEqual(summary()["unread"], 2)
+        self.assertEqual(summary()["pending"], 1)
+        self.assertEqual(ack(self.bob, second, "read").status_code, 204)
+        before = self.alice.get(url + "/receipts?message_id=" + second).json()[
+            "receipts"
+        ]
+        self.assertEqual(len(before), 1)
+        self.assertEqual(before[0]["user_id"], str(BOB))
+        self.assertIsNotNone(before[0]["read_at"])
+        self.assertEqual(ack(self.bob, second).status_code, 204)
+        self.assertEqual(
+            self.alice.get(url + "/receipts?message_id=" + second).json()["receipts"],
+            before,
+        )
+        self.assertEqual(ack(self.carol, first).status_code, 404)
+        self.assertEqual(ack(self.alice, first).status_code, 404)
+        self.assertEqual(ack(self.bob, str(uuid4())).status_code, 404)
+        self.assertEqual(summary()["unread"], 1)
+        self.assertEqual(ack(self.bob, first, "read").status_code, 204)
+        self.assertEqual(summary()["unread"], 0)
+        self.assertEqual(self.bob.get(url + "/pending").json(), [])
+
+    def test_blocked_peer_cannot_see_presence_or_read_receipts(self):
+        thread = self.open_conversation()
+        self.blocked = True
+        with patch("api.views.delivery.online_members") as presence:
+            result = self.bob.get(f"{BASE}/{thread}/receipts")
+            self.assertEqual(result.json(), {"online": None, "receipts": []})
+            presence.assert_not_called()
+
+    @override_settings(REDIS_URL="redis://unused")
+    def test_a_failed_notification_still_leaves_a_pending_message(self):
+        from redis.exceptions import ConnectionError
+
+        thread = self.open_conversation()
+        with self.assertLogs("api.live", level="WARNING"), patch(
+            "api.live.broker", side_effect=ConnectionError
+        ), self.captureOnCommitCallbacks(execute=True):
+            sent = self.send(thread, body="catch up")
+            self.assertEqual(sent.status_code, 201)
+        self.assertEqual(self.bob.get(f"{BASE}/{thread}/pending").json(), [sent.json()])

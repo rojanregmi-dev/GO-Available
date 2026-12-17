@@ -16,8 +16,9 @@ Once you accept the first guest, everyone on the approved list shares one chat. 
 
 1. **Host a game.** Choose **Post → Activity**, enter *Pickup basketball* at *Rec Center*, pick **Now**, and leave two guest spots. Your post appears on your profile.
 2. **Find a game.** A second person opens **Home**, selects **Activities**, searches for *basketball*, and chooses **Request to join**. If Home was already open, refresh the feed or change a filter.
-3. **Choose the guests.** The host opens **Messages → Parties**, selects the game, and accepts a request. Pending and declined guests cannot open the chat.
-4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. When the last spot fills, the game leaves the public feed.
+3. **Choose the guests.** The host opens **Messages → Parties**, selects the game, and accepts a request. Only the host and accepted guests can open the chat.
+4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. The inbox shows the latest message and an unread count. Open the chat to see how many others are online and whether your message was delivered or read.
+5. **Fill a cancellation.** A full game stays in Discover with **Join waitlist**. When a guest leaves, the host picks someone from **Messages → Parties → Requests**. Nobody joins automatically.
 
 For a one-on-one conversation, search for a username in **Messages** and send a friend request. Once the other person accepts, either friend can open the chat.
 
@@ -66,7 +67,7 @@ Open the [local Discover preview](http://127.0.0.1:5173/?preview=discover). Choo
 
 ## Run the full app
 
-For sign-in, posting, approvals, and chat, stop the preview servers and keep the dependencies installed above. Use PostgreSQL 16 and a Supabase project with email links or Google sign-in enabled.
+For sign-in, posting, approvals, and chat, stop the preview servers and keep the dependencies installed above. Use PostgreSQL 16, Redis 7 for live updates, and a Supabase project with email links or Google sign-in enabled.
 
 <details>
 <summary><strong>Configure local databases and credentials</strong></summary>
@@ -94,6 +95,7 @@ cp -n frontend/.env.example frontend/.env.local
 | --- | --- |
 | Each service’s `.env` | Set `DATABASE_URL` to the corresponding PostgreSQL database, such as `postgresql:///goa_discovery`. Discovery’s example defaults to SQLite. Account requires PostgreSQL for its user number sequence. |
 | Account and Discovery | Set `SUPABASE_URL` to the same project origin. Replace the sample `DJANGO_SECRET_KEY` in each service with a unique local value. |
+| Discovery and Messaging | Set the same `REDIS_URL=redis://127.0.0.1:6379/0` in both services. Set Messaging’s `WS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173` for local development. |
 | Social and Messaging | Generate one random value with `openssl rand -hex 32` and set it as `SOCIAL_MESSAGING_KEY` in both services. Keep this key on the servers. |
 | `frontend/.env.local` | Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Leave the API URL overrides blank to use the [local proxies](frontend/vite.config.ts). |
 
@@ -102,7 +104,7 @@ Allow `http://127.0.0.1:5173/` as a redirect URL in Supabase. Keep local credent
 </details>
 
 <details>
-<summary><strong>Apply migrations and start the five processes</strong></summary>
+<summary><strong>Apply migrations and start the app</strong></summary>
 
 From the repository root, migrate each service.
 
@@ -113,13 +115,14 @@ do
 done
 ```
 
-Run each line in a **separate terminal** from the repository root.
+Run each line in a **separate terminal** from the repository root. Skip the first line if Redis is already running. Messaging uses Uvicorn to serve HTTP and WebSockets together.
 
 ```sh
+redis-server --bind 127.0.0.1 --port 6379
 .venv/bin/python services/account/manage.py runserver 127.0.0.1:8010
 .venv/bin/python services/discovery/manage.py runserver 127.0.0.1:8011
 .venv/bin/python services/social/manage.py runserver 127.0.0.1:8013
-.venv/bin/python services/messaging/manage.py runserver 127.0.0.1:8012
+(cd services/messaging && ../../.venv/bin/python -m uvicorn config.asgi:application --host 127.0.0.1 --port 8012 --reload)
 npm --prefix frontend run dev
 ```
 
@@ -136,8 +139,10 @@ The React and TypeScript client calls four Django REST Framework services. Each 
 | [Web](frontend/src) | 5173 | Sign-in, feed, profiles, and chat | [API clients](frontend/src/lib) |
 | [Account](services/account) | 8010 | Verify Supabase tokens and resolve public profiles | [Runtime](docs/ACCOUNT_SERVICE_RUNTIME.md) |
 | [Discovery](services/discovery) | 8011 | Store listings, filter the feed, and manage guest approvals | [Feed API](docs/DISCOVERY_SERVICE_RUNTIME.md) |
-| [Messaging](services/messaging) | 8012 | Store conversations, messages, and plan cards | [Chat API](docs/SOCIAL_AND_MESSAGING.md) |
+| [Messaging](services/messaging) | 8012 | Store messages, plans and receipts, serve live chat | [Chat API](docs/SOCIAL_AND_MESSAGING.md) |
 | [Social](services/social) | 8013 | Manage friendships, blocks, and direct messaging permissions | [Relationship API](docs/SOCIAL_AND_MESSAGING.md#service-dependencies) |
+
+**How do messages arrive?** Messaging saves each message in PostgreSQL. Redis then alerts the WebSocket workers serving the recipients. The web app [reconnects and fetches missed messages](frontend/src/hooks/useLiveInbox.ts) even if a live notification was lost. [Delivery and read receipts](docs/SOCIAL_AND_MESSAGING.md#live-updates-and-recovery) work with HTTP polling when Redis is unavailable.
 
 **Who can open a chat?** [Messaging](services/messaging/api/conversations/service.py) asks [Social](services/social/api/services/relationships.py) about friendship and blocks for direct chats. For a party, it checks [Discovery’s approved guest list](services/discovery/api/views/parties.py). The [party API guide](docs/HOSTED_PARTY_CHAT.md) covers the request sequence and staging checks.
 
@@ -146,19 +151,19 @@ The React and TypeScript client calls four Django REST Framework services. Each 
 
 1. [PostPage](frontend/src/pages/PostPage.tsx) collects the activity details. The [Discovery client](frontend/src/lib/discovery.ts) sends `POST /api/v1/discovery/listings`.
 2. The [listing view](services/discovery/api/views/listings.py) verifies the caller. The [service](services/discovery/api/services/listings.py) runs [validation](services/discovery/api/validation.py) and saves the listing.
-3. Another browser requests `GET /api/v1/discovery/feed`. Discovery filters out closed, expired, and full listings and [formats the response](services/discovery/api/serializers.py).
+3. Another browser requests `GET /api/v1/discovery/feed`. Discovery keeps full activities visible for waitlisting, filters out closed or expired listings and [formats the response](services/discovery/api/serializers.py).
 4. [DiscoverPage](frontend/src/pages/DiscoverPage.tsx) stores the results in React state and renders a [card](frontend/src/components/DiscoveryCard.tsx) for each match.
 
 </details>
 
 ## Checks
 
-With GNU Make and PostgreSQL running locally, use `make check` from the repository root. No hosted account is required.
+With GNU Make and PostgreSQL running locally, use `make check` from the repository root. No hosted account is required. To include the Redis integration test, run `GOA_TEST_REDIS_URL=redis://127.0.0.1:6379/0 make check`. CI supplies a temporary Redis instance.
 
 | Command | Scope |
 | --- | --- |
 | `make check` | All backend checks, web client tests, and the production web build |
-| `make backend` | Black, Django checks, Gunicorn configuration, migration drift, OpenAPI validation, and tests |
+| `make backend` | Black, Django checks, WSGI and ASGI imports, migration drift, OpenAPI validation, and tests |
 | `make account`, `make discovery`, `make social`, `make messaging` | One service |
 | `make web` | Client tests, TypeScript checks, and Vite build |
 

@@ -4,7 +4,7 @@ The web app and iOS client can use the same HTTPS JSON API. Send the user's Supa
 
 ## Server setup
 
-Build each service with its Dockerfile from the repository root. Give Account, Discovery, Social, and Messaging separate PostgreSQL databases. Run `python manage.py migrate --noinput` for each service before routing traffic to the new version. Start each image with its included Gunicorn command and configure a health probe on `/api/v1/health` and a readiness probe on `/api/v1/ready`.
+Build each service with its Dockerfile from the repository root. Give Account, Discovery, Social, and Messaging separate PostgreSQL databases. Run `python manage.py migrate --noinput` for each service before routing traffic to the new version. Start each image with its included command. Messaging uses Uvicorn for HTTP and WebSockets. The other services use Gunicorn. Configure a health probe on `/api/v1/health` and a readiness probe on `/api/v1/ready`.
 
 | Service | Required production settings |
 | --- | --- |
@@ -13,6 +13,8 @@ Build each service with its Dockerfile from the repository root. Give Account, D
 | Discovery | Account's HTTPS origin in `ACCOUNT_SERVICE_URL`, the same Supabase issuer and audience, `ALLOW_DEV_AUTH_HEADER=false` |
 | Social | Account's HTTPS origin in `ACCOUNT_SERVICE_URL`, a randomly generated `SOCIAL_MESSAGING_KEY` |
 | Messaging | HTTPS origins in `ACCOUNT_SERVICE_URL`, `DISCOVERY_SERVICE_URL`, and `SOCIAL_SERVICE_URL`, plus the same `SOCIAL_MESSAGING_KEY` |
+
+Give Discovery and Messaging the same private Redis instance using `REDIS_URL`. Set Messaging’s `WS_ORIGINS` to the comma-separated list of exact HTTPS web origins. Forward WebSocket upgrades at `/messaging-api/api/v1/messaging/live` to Messaging’s `/api/v1/messaging/live`, preserve the Origin header and allow an idle timeout above 60 seconds. See the [live protocol](SOCIAL_AND_MESSAGING.md#live-updates-and-recovery).
 
 The hosted web gateway should forward `/account-api/*`, `/discovery-api/*`, `/social-api/*`, and `/messaging-api/*` to their services, stripping the prefix and forwarding `Authorization`. Serve the built frontend and these routes from the same HTTPS origin. Configure the public Supabase URL and publishable key at frontend build time. Register that web origin's auth callback in Supabase. A native iOS client can call the same gateway paths over HTTPS. A native sign-in callback and actual iOS app still need their own configuration and device test.
 
@@ -25,11 +27,12 @@ The hosted web gateway should forward `/account-api/*`, `/discovery-api/*`, `/so
 | Check invitations or hosted parties | `GET /api/v1/discovery/parties` |
 | Review requests as the host | `GET /api/v1/discovery/listings/<listing_id>/join-requests` |
 | Accept or decline | `POST /api/v1/discovery/listings/<listing_id>/join-requests/<request_id>/decision` with `{"accept": true}` or `{"accept": false}` |
+| Cancel your request or leave | `DELETE /api/v1/discovery/listings/<listing_id>/join-requests/<request_id>` using your own request ID |
 | Open the shared chat | `POST /api/v1/messaging/parties/<listing_id>/conversation` |
 | Read or send messages | `GET/POST /api/v1/messaging/conversations/<conversation_id>/messages` |
 | Share a plan | `POST /api/v1/messaging/conversations/<conversation_id>/plans` |
 
-Open-chat returns the shared conversation ID and party metadata, including member IDs, time, and place. Render the welcome card from that response. Request history with `limit` and an optional `before` cursor. Reuse `client_message_id` when retrying the same text or plan. Pending and declined users receive `404` for party chat. A full or closed party returns `409` for a new request or approval. Existing members can continue using their chat after the event. Direct-message blocks apply to direct chat. Party access follows the host's approval list.
+Open-chat returns the shared conversation ID and party metadata, including member IDs, time, and place. Render the welcome card from that response. Request history with `limit` and an optional `before` cursor. Reuse `client_message_id` when retrying the same text or plan. Pending, waitlisted and declined users receive `404` for party chat. Full activities accept waitlist requests and return `409` for approvals until a spot opens. Leaving revokes access and frees the spot. Only the host can choose a replacement. Closed and expired parties reject new requests and approvals with `409`. Existing members can continue using their chat after the event. Direct-message blocks apply to direct chat. Party access follows the host's approval list.
 
 ## Staging check
 
@@ -37,6 +40,8 @@ Open-chat returns the shared conversation ID and party metadata, including membe
 2. In two isolated browser sessions with staging Supabase accounts, host a seven-guest activity, request to join, and confirm that the guest cannot open the chat until the host accepts.
 3. Open **Messages → Parties** in both sessions. Confirm the welcome card and shared history, send a text from the host, and reply with a plan from the guest.
 4. Check that a pending or declined account receives `404` for the conversation. Approve the final spot with two competing requests and confirm that one gets `409`.
-5. Repeat the join, read, and send checks from an iPhone build using the staging URL. Verify session refresh, HTTPS trust, and the sign-in callback on device before release.
+5. Confirm a full game stays visible. Have a third account join the waitlist, let one guest leave and check that the host must explicitly accept the replacement. Verify one join announcement and denied access for the departed guest.
+6. Close a recipient’s tabs, send a message and sign back in. Check the preview, unread count and delivery confirmation. Open the chat and check the read confirmation.
+7. Repeat the join, read, and send checks from an iPhone build using the staging URL. Verify session refresh, HTTPS trust, and the sign-in callback on device before release.
 
-Local verification uses Gunicorn with debugging off, HTTPS, separate PostgreSQL databases, and a local token issuer. The staging checks above exercise actual hosted routing, credentials, and the mobile client.
+Local live-chat verification uses separate PostgreSQL databases, Redis, Uvicorn and a local token issuer. The staging checks above exercise actual hosted routing, credentials, and the mobile client.

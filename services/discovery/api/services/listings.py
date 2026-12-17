@@ -104,12 +104,16 @@ def close_listing(supabase_user_id, listing_id):
     return listing
 
 
+# Only activities have a waitlist. Other listing types still close at capacity.
+VISIBLE_CAPACITY = Q(mode=Listing.Mode.ACTIVITY) | Q(filled_count__lt=F("capacity"))
+
+
 def get_public_listing(listing_id):
     listing = (
         Listing.objects.filter(
             id=listing_id, closed_at__isnull=True, ends_at__gt=clock_now()
         )
-        .filter(filled_count__lt=F("capacity"))
+        .filter(VISIBLE_CAPACITY)
         .first()
     )
     if listing is None:
@@ -142,8 +146,7 @@ def list_feed(
     listings = Listing.objects.filter(
         closed_at__isnull=True,
         ends_at__gt=current,
-        filled_count__lt=F("capacity"),
-    )
+    ).filter(VISIBLE_CAPACITY)
     if exclude_supabase_user_id is not None:
         listings = listings.exclude(supabase_user_id=exclude_supabase_user_id)
     if mode:
@@ -186,12 +189,15 @@ def list_profile(user_id, zone=None):
     """Open posts that belong on one person's profile, including their own."""
     current = clock_now()
     zone = zone or datetime_timezone.utc
-    listings = Listing.objects.filter(
-        user_id=user_id,
-        closed_at__isnull=True,
-        ends_at__gt=current,
-        filled_count__lt=F("capacity"),
-    ).order_by("starts_at")[:12]
+    listings = (
+        Listing.objects.filter(
+            user_id=user_id,
+            closed_at__isnull=True,
+            ends_at__gt=current,
+        )
+        .filter(VISIBLE_CAPACITY)
+        .order_by("starts_at")[:12]
+    )
     return [(listing, period_for(listing, current, zone), None) for listing in listings]
 
 

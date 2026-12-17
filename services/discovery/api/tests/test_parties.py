@@ -78,3 +78,48 @@ class PartyAccessTests(TestCase):
         self.assertEqual(other.get(self.base + "/party").status_code, 404)
         self.party.refresh_from_db()
         self.assertEqual(self.party.filled_count, 1)
+
+    def test_host_selects_waitlisted_guest_only_after_a_spot_opens(self):
+        host, guest, other = [
+            self.client_for(i) for i in (self.host, self.guest, self.other)
+        ]
+        url = self.base + "/join-requests"
+
+        def accept(row):
+            return host.post(
+                f"{url}/{row['id']}/decision", {"accept": True}, format="json"
+            )
+
+        first = guest.post(url).json()
+        self.assertEqual(accept(first).status_code, 200)
+        waiting = other.post(url).json()
+        self.assertEqual(waiting["status"], "WAITLISTED")
+        self.assertEqual(other.post(url).json(), waiting)
+        self.assertEqual(other.get(self.base + "/party").status_code, 404)
+        self.assertEqual(accept(waiting).status_code, 409)
+        self.assertEqual(other.delete(f"{url}/{first['id']}").status_code, 204)
+        self.assertEqual(accept(waiting).status_code, 409)
+        self.assertEqual(guest.delete(f"{url}/{first['id']}").status_code, 204)
+        self.assertEqual(other.get(self.base + "/party").status_code, 404)
+        self.assertEqual(accept(waiting).status_code, 200)
+        self.assertEqual(accept(waiting).status_code, 200)
+        roster = other.get(self.base + "/party").json()
+        self.assertEqual(roster["member_ids"], [str(self.host), str(self.other)])
+        self.assertEqual(len(roster["admissions"]), 2)
+        self.assertEqual(guest.get(self.base + "/party").status_code, 404)
+        self.party.refresh_from_db()
+        self.assertEqual(self.party.filled_count, 1)
+
+    def test_declined_waitlist_request_cannot_be_reset_by_the_guest(self):
+        host = self.client_for(self.host)
+        guest = self.client_for(self.guest)
+        self.party.filled_count = self.party.capacity
+        self.party.save()
+        url = self.base + "/join-requests"
+        waiting = guest.post(url).json()
+        item = f"{url}/{waiting['id']}"
+        declined = host.post(item + "/decision", {"accept": False}, format="json")
+        self.assertEqual(declined.json()["status"], "DECLINED")
+        self.assertEqual(guest.delete(item).status_code, 409)
+        self.assertEqual(guest.post(url).json(), declined.json())
+        self.assertEqual(guest.get(self.base + "/party").status_code, 404)

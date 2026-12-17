@@ -2,7 +2,7 @@ import { discoveryApiBase } from "./discovery";
 import { request } from "./http";
 import { messagingApiBase } from "./messaging";
 
-export type PartyRole = "HOST" | "PENDING" | "ACCEPTED" | "DECLINED";
+export type PartyRole = "HOST" | "PENDING" | "WAITLISTED" | "ACCEPTED" | "DECLINED";
 export type Party = {
   id: string;
   title: string;
@@ -11,6 +11,8 @@ export type Party = {
   role: PartyRole;
   spots_left: number;
   chat_open: boolean;
+  request_id: string | null;
+  active: boolean;
 };
 export type PartyChat = {
   id: string;
@@ -33,3 +35,6 @@ export const openPartyChat = (token: string, id: string) =>
   request<PartyChat>(token, `${messagingApiBase}/parties/${id}/conversation`, { method: "POST" });
 export const getParty = (token: string, id: string) =>
   request<PartyChat["party"]>(token, `${discovery()}/listings/${id}/party`);
+
+export const leaveParty = (token: string, id: string, requestId: string) =>
+  request<void>(token, joins(id) + "/" + requestId, { method: "DELETE" });

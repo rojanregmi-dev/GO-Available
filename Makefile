@@ -29,7 +29,7 @@ $(SERVICES): export SOCIAL_MESSAGING_KEY := check-only-key
 $(SERVICES):
 	"$(PYTHON)" -m black --check services/$@
 	cd services/$@ && "$(PYTHON)" manage.py check
-	cd services/$@ && "$(PYTHON)" -m gunicorn --check-config config.wsgi:application
+	cd services/$@ && "$(PYTHON)" $(if $(filter messaging,$@),-c "import config.asgi",-m gunicorn --check-config config.wsgi:application)
 	cd services/$@ && "$(PYTHON)" manage.py makemigrations --check --dry-run
 	cd services/$@ && "$(PYTHON)" manage.py spectacular --validate --fail-on-warn --file /dev/null
 	cd services/$@ && "$(PYTHON)" manage.py test < /dev/null

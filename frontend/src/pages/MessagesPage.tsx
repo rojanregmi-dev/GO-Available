@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useContext, useCallback, useEffect, useState, type FormEvent } from "react";
 import { findPerson, loadPeople, type GoAccount } from "../lib/account";
-import { listConversations, openConversation, type Conversation } from "../lib/messaging";
+import { LiveInbox } from "../hooks/useLiveInbox";
+import { preview, listConversations, openConversation, type Conversation } from "../lib/messaging";
 import {
   askToConnect, decideFriendship, listRelationships, setBlocked, type Relationship,
 } from "../lib/social";
@@ -17,11 +18,15 @@ export function MessagesPage({ token, userId }: { token: string | null; userId: 
 }
 
 function MessageTabs({ token, userId }: Identity) {
+  const { threads, connected } = useContext(LiveInbox);
+  const total = (groups: boolean) => threads.reduce((count,t) => count + (Boolean(t.listing_id) === groups ? t.unread : 0),0);
+  const badge = (groups: boolean) => total(groups) > 0 ? <b className="chat-count">{total(groups)}</b> : null;
   const [parties, setParties] = useState(false);
   return <>
     <div className="message-tab-bar" role="group" aria-label="Message type">
-      <button type="button" aria-pressed={!parties} onClick={() => setParties(false)}>Direct messages</button>
-      <button type="button" aria-pressed={parties} onClick={() => setParties(true)}>Parties</button>
+      <button type="button" aria-pressed={!parties} onClick={() => setParties(false)}>Direct messages {badge(false)}</button>
+      <button type="button" aria-pressed={parties} onClick={() => setParties(true)}>Parties {badge(true)}</button>
+      <small className="live-status">{connected ? "Live" : "Checking for updates"}</small>
     </div>
     {parties ? <PartyInbox token={token} userId={userId} /> : <Inbox token={token} userId={userId} />}
   </>;
@@ -36,6 +41,9 @@ function errorText(error: unknown) {
 }
 
 function Inbox({ token, userId }: Identity) {
+  const { threads } = useContext(LiveInbox);
+  const summaries = new Map(threads.map((summary) => [summary.id, summary]));
+  const directIds = threads.filter((row) => !row.listing_id).map((row) => row.id).sort().join(",");
   const [people, setPeople] = useState<Record<string, GoAccount>>({});
   const [relationships, setRelationships] = useState<Relationship[]>([]);
   const [chats, setChats] = useState<Conversation[]>([]);
@@ -56,7 +64,7 @@ function Inbox({ token, userId }: Identity) {
 
   useEffect(() => {
     void refresh().catch((cause) => setError(errorText(cause)));
-  }, [refresh]);
+  }, [refresh, directIds]);
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -145,9 +153,16 @@ function Inbox({ token, userId }: Identity) {
           </div>)}
           <h2>Conversations</h2>
           {chats.length === 0 && <p>Your chats will appear here.</p>}
-          {chats.map((chat) => <div className="message-person" key={chat.id}>
-            <button className="message-secondary" type="button" onClick={() => setActive(chat)}>{name(peerOf(chat, userId))}</button>
-          </div>)}
+          {[...chats].sort((a,b) => (summaries.get(b.id)?.last_message?.created_at || "").localeCompare(summaries.get(a.id)?.last_message?.created_at || "")).map((chat) => {
+            const summary = summaries.get(chat.id);
+            return <div className="message-person" key={chat.id}>
+              <button className="message-secondary chat-preview" type="button" onClick={() => setActive(chat)}>
+                <strong>{name(peerOf(chat, userId))}</strong>
+                <span>{preview(summary?.last_message, userId) || "Start the conversation"}</span>
+              </button>
+              {!!summary?.unread && <b className="chat-count">{summary.unread}</b>}
+            </div>;
+          })}
         </>
       )}
     </section>

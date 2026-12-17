@@ -19,4 +19,4 @@ WORKDIR /app/services/messaging
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python -m gunicorn config.wsgi:application --bind 0.0.0.0:${PORT}"]
+CMD ["sh", "-c", "exec python -m uvicorn config.asgi:application --host 0.0.0.0 --port ${PORT} --ws-max-size 16384"]

@@ -38,3 +38,15 @@
   border: 1px solid #c6decf; border-radius: .7rem; background: #eaf4ed;
 }
 .party-welcome strong { font-size: 1.1rem; }
+
+.message-history { max-height: min(52dvh, 32rem); overflow-y: auto; overscroll-behavior: contain; }
+.message-bubble, .group-event { flex-shrink: 0; }
+.message-panel .group-event { align-self: center; padding: .38rem .8rem; background: #eaf4ed; border-radius: 1rem; color: #245e46; }
+.message-panel .message-receipt { font-size: .72rem; justify-self: end; }
+.message-panel .chat-online { color: #176446; font-weight: 650; }
+.message-panel .chat-online::before { content: "● "; }
+.chat-preview { display: grid; min-width: 0; gap: .22rem; text-align: left; flex: 1 1 11rem; }
+.chat-preview > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .86rem; }
+.chat-count { display: inline-block; min-width: 1.3rem; padding: .12rem .3rem; border-radius: 1rem; font-size: .72rem; color: white; text-align: center; background: #a12332; }
+.message-tab-bar { align-items: center; flex-wrap: wrap; }
+.live-status { color: #173f32; margin-left: auto; }

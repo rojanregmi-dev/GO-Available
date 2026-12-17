@@ -18,6 +18,7 @@ export type DiscoveryListing = {
   distance_meters: number | null;
   starts_at: string;
   ends_at: string;
+  capacity: number;
   spots_left: number;
 };
 

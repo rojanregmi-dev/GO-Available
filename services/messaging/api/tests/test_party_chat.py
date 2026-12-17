@@ -60,3 +60,27 @@ class PartyChatTests(TestCase):
         )
         self.assertEqual(sent.status_code, 404)
         self.assertFalse(Message.objects.exists())
+
+    def test_approvals_replayed_once_and_departed_guests_lose_receipts(self):
+        self.party["admissions"] = [{"id": str(uuid4()), "user_id": str(self.guest_id)}]
+        thread = self.host.post(self.open_url).json()["id"]
+        self.guest.post(self.open_url)
+        url = f"/api/v1/messaging/conversations/{thread}"
+        events = self.host.get(url + "/messages").json()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["kind"], "JOIN")
+        sent = self.host.post(
+            url + "/messages",
+            {"client_message_id": uuid4(), "body": "hello"},
+            format="json",
+        )
+        self.party["member_ids"].remove(str(self.guest_id))
+        self.assertEqual(self.guest.get(url + "/pending").status_code, 404)
+        self.assertEqual(
+            self.guest.post(
+                url + "/receipts",
+                {"message_ids": [sent.json()["id"]], "state": "read"},
+                format="json",
+            ).status_code,
+            404,
+        )
