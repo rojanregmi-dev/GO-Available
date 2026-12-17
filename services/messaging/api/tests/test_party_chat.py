@@ -1,0 +1,62 @@
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from api.models import Conversation, Message
+
+
+class PartyChatTests(TestCase):
+    """Account supplies the caller, Discovery supplies the current roster."""
+
+    def setUp(self):
+        self.host_id, self.guest_id, listing_id = uuid4(), uuid4(), uuid4()
+        self.host = APIClient(HTTP_AUTHORIZATION="Bearer host")
+        self.guest = APIClient(HTTP_AUTHORIZATION="Bearer guest")
+        self.open_url = f"/api/v1/messaging/parties/{listing_id}/conversation"
+        self.party = {
+            "id": str(listing_id),
+            "title": "Basketball",
+            "place": "Gym",
+            "starts_at": "2026-01-01T16:00:00Z",
+            "chat_open": True,
+            "member_ids": [str(self.host_id), str(self.guest_id)],
+        }
+        upstream = self.enterContext(patch("api.dependencies._get_json"))
+        upstream.side_effect = self.upstream
+
+    def upstream(self, origin, path, authorization, dependency):
+        if dependency == "Account":
+            self.assertEqual(path, "/api/v1/account/me")
+            users = {"Bearer host": self.host_id, "Bearer guest": self.guest_id}
+            return {"user_id": str(users[authorization])}
+        self.assertEqual(dependency, "Discovery")
+        self.assertEqual(path, f"/api/v1/discovery/listings/{self.party['id']}/party")
+        return self.party
+
+    def test_host_and_guest_share_history(self):
+        thread = self.host.post(self.open_url).json()["id"]
+        self.assertEqual(self.guest.post(self.open_url).json()["id"], thread)
+        url = f"/api/v1/messaging/conversations/{thread}/messages"
+        sent = self.host.post(
+            url, {"body": "Hi", "client_message_id": uuid4()}, format="json"
+        )
+        self.assertEqual(sent.status_code, 201)
+        self.assertEqual(self.guest.get(url).json(), [sent.json()])
+
+    def test_closed_chat_does_not_create_a_conversation(self):
+        self.party["chat_open"] = False
+        self.assertEqual(self.host.post(self.open_url).status_code, 404)
+        self.assertFalse(Conversation.objects.exists())
+
+    def test_read_and_send_recheck_membership(self):
+        thread = self.guest.post(self.open_url).json()["id"]
+        self.party["member_ids"].remove(str(self.guest_id))
+        url = f"/api/v1/messaging/conversations/{thread}/messages"
+        self.assertEqual(self.guest.get(url).status_code, 404)
+        sent = self.guest.post(
+            url, {"body": "Hi", "client_message_id": uuid4()}, format="json"
+        )
+        self.assertEqual(sent.status_code, 404)
+        self.assertFalse(Message.objects.exists())

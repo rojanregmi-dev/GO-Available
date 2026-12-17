@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createServer } from "vite";
+
+// Load the real TypeScript clients with Vite's import.meta.env handling.
+// No HTTP listener, local .env files or live accounts are needed.
+const vite = await createServer({
+  configFile: false,
+  envFile: false,
+  server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true },
+  define: {
+    "import.meta.env.VITE_ACCOUNT_API_URL": '""',
+    "import.meta.env.VITE_DISCOVERY_API_URL": '""',
+    "import.meta.env.VITE_SOCIAL_API_URL": '""',
+    "import.meta.env.VITE_MESSAGING_API_URL": '""',
+  },
+});
+after(() => vite.close());
+const account = await vite.ssrLoadModule("/src/lib/account.ts");
+const social = await vite.ssrLoadModule("/src/lib/social.ts");
+const messaging = await vite.ssrLoadModule("/src/lib/messaging.ts");
+const parties = await vite.ssrLoadModule("/src/lib/parties.ts");
+
+function mockRequests(t, respond) {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const { method = "GET", headers, body } = options;
+    assert.equal(headers.get("Authorization"), "Bearer test");
+    if (body) assert.equal(headers.get("Content-Type"), "application/json");
+    calls.push({ url, method, data: body && JSON.parse(body) });
+    return respond();
+  });
+  return calls;
+}
+
+test("Account batches profile lookups in groups of at most 100", async (t) => {
+  const calls = mockRequests(t, () => Response.json([{ username: "alice" }]));
+  const ids = Array.from({ length: 101 }, (_, index) => String(index));
+  const people = await account.loadPeople("test", ids);
+  assert.equal(people.length, 2);
+  assert.equal(calls.length, 2);
+  const urls = calls.map(({ url }) => new URL(url, "https://example.invalid"));
+  assert.equal(urls[0].pathname, "/account-api/api/v1/account/people");
+  assert.deepEqual(urls[0].searchParams.getAll("user_id"), ids.slice(0, 100));
+  assert.deepEqual(urls[1].searchParams.getAll("user_id"), ids.slice(100));
+});
+
+test("only people lookups translate a missing record to an empty list", async (t) => {
+  mockRequests(t, () => Response.json({ detail: "Missing" }, { status: 404 }));
+  assert.deepEqual(await account.findPerson("test", "nobody"), []);
+  await assert.rejects(messaging.openConversation("test", "peer"), /Missing/);
+});
+
+test("Social owns friendship decisions and blocks, including empty responses", async (t) => {
+  const calls = mockRequests(t, () => new Response(null, { status: 204 }));
+  await social.decideFriendship("test", "request", true);
+  assert.equal(await social.setBlocked("test", "peer", true), undefined);
+  await social.setBlocked("test", "peer", false);
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [
+    ["POST", "/social-api/api/v1/social/relationships/request/decision"],
+    ["PUT", "/social-api/api/v1/social/blocks/peer"],
+    ["DELETE", "/social-api/api/v1/social/blocks/peer"],
+  ]);
+  assert.deepEqual(calls[0].data, { accept: true });
+});
+
+test("party requests go to Discovery and chat goes to Messaging", async (t) => {
+  const calls = mockRequests(t, () => Response.json({ id: "result" }));
+  await parties.requestToJoin("test", "listing");
+  await parties.openPartyChat("test", "listing");
+  await messaging.openConversation("test", "peer");
+  assert.deepEqual(calls.map(({ url }) => url), [
+    "/discovery-api/api/v1/discovery/listings/listing/join-requests",
+    "/messaging-api/api/v1/messaging/parties/listing/conversation",
+    "/messaging-api/api/v1/messaging/conversations",
+  ]);
+  assert.deepEqual(calls[2].data, { peer_user_id: "peer" });
+});
+
+test("an Account outage is not reported as a Messaging error", async (t) => {
+  mockRequests(t, () => new Response(null, { status: 503 }));
+  await assert.rejects(account.findPerson("test", "alice"), /This service is temporarily unavailable/);
+});

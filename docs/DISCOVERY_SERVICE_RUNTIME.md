@@ -10,13 +10,14 @@ From the repository root, with the project virtualenv active:
 
 ```zsh
 cd services/discovery
-cp .env.example .env
+cp -n .env.example .env
+# Set SUPABASE_URL and the database URL in .env before continuing.
 python manage.py migrate
 python manage.py seed_demo_listings
 python manage.py runserver 127.0.0.1:8011
 ```
 
-The web preview reads `VITE_DISCOVERY_API_URL`, which defaults to `http://127.0.0.1:8011`.
+From a second terminal at the repository root, start Vite. The web preview uses the Vite proxy at `/discovery-api`, which forwards to `http://127.0.0.1:8011`. Set `VITE_DISCOVERY_API_URL` to override it.
 
 ```zsh
 cd frontend
@@ -37,7 +38,7 @@ Open `http://127.0.0.1:5173/?preview=discover`.
 - `GET` or `PATCH /api/v1/discovery/listings/<id>`
 - `POST /api/v1/discovery/listings/<id>/close`
 
-Feed and shared listing reads are public. Creating a listing, closing it, and saving a location require `Authorization: Bearer <supabase jwt>`. The first write binds that sign-in to one GO `user_id`.
+Feed and shared listing reads are public. The current web feed sends time, search, and category filters without a viewer token or coordinates. It can include the viewer’s own posts and does not restrict distance. Authenticated feed requests exclude the viewer’s own posts. Creating a listing, closing it, and saving a location require `Authorization: Bearer <supabase jwt>`. The first write binds that sign-in to one GO `user_id`.
 
 Pass `timezone` as an IANA name such as `America/Chicago` so Today and Tonight follow the viewer's clock. Without it, Discovery uses UTC.
 

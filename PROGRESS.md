@@ -375,3 +375,12 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - Local entry point: `http://127.0.0.1:5173/`. After signing in, guests request to join in Discover and the host accepts from **Messages → Parties**.
 - Git checkpoint: work is saved locally on `frontend/navigation` and is not committed. The last commit is `6b70af3`; the dashboard and service changes are in the working tree.
 - Exact next step: once a staging URL is available, follow the [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) with two hosted Supabase accounts. Verify the hosted web flow first, then repeat it on an iPhone build against the same API.
+
+## 2026-12-16 — Service boundaries and repository checks
+
+- PRs #31 and #32 merged. The refactor starts at `33c6c7c` on `refactor/service-boundaries`.
+- Social separates HTTP, serializers, relationship rules, and Account calls. Discovery separates validation and response formatting from listing operations. The web client separates Account, Social, Messaging, and shared HTTP handling.
+- Added regression tests for people lookup, friendship and block rules, party chat access, and frontend client routing. Consolidated CI and added `make check`. The README maps screens to services and explains local setup.
+- Verification in a clean copy without service .env files passed 89 PostgreSQL-backed Django tests (45 Account, 23 Discovery, 9 Social, 12 Messaging), 5 web client tests, Black, Django checks, migration checks, strict OpenAPI validation, and the production web build. Fresh migrations succeeded for each service. Gunicorn returned 200 on all eight health and readiness requests. Docker was offline and the hosted Actions workflow has yet to run.
+- Understanding to review: trace a friend request from the page to the database. No new teach-back recorded. The current public web feed still omits viewer identity and radius.
+- Commit status: not committed. Next step: review the refactor and run the container checks in CI. Hosted two-account and iPhone checks remain outstanding.

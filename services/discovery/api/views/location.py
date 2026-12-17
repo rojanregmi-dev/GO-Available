@@ -3,13 +3,13 @@ from rest_framework.decorators import api_view, authentication_classes, throttle
 from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
+from api.serializers import serialize_location
 from api.services.listings import (
-    ListingError,
     get_location,
     save_location,
-    serialize_location,
 )
 from api.throttles import ListingWriteThrottle
+from api.validation import ListingError
 
 LOCATION_SCHEMA = {
     "type": "object",

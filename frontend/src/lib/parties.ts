@@ -1,5 +1,6 @@
 import { discoveryApiBase } from "./discovery";
-import { messagingApiBase, request } from "./messaging";
+import { request } from "./http";
+import { messagingApiBase } from "./messaging";
 
 export type PartyRole = "HOST" | "PENDING" | "ACCEPTED" | "DECLINED";
 export type Party = {

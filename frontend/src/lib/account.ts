@@ -1,3 +1,5 @@
+import { request } from "./http";
+
 export type GoAccount = {
   user_id: string;
   username: string;
@@ -49,4 +51,18 @@ function usernameFromEmail(email: string) {
   if (!/^[a-z0-9]/.test(name)) name = `go${name}`;
   if (name.length < 3) name = `${name}go`.padEnd(3, "0");
   return name.slice(0, 30);
+}
+
+export function findPerson(token: string, username: string) {
+  const params = new URLSearchParams({ username });
+  return request<GoAccount[]>(token, `${accountApiBase()}/api/v1/account/people?${params}`, {}, []);
+}
+
+export async function loadPeople(token: string, ids: string[]) {
+  const people: GoAccount[] = [];
+  for (let start = 0; start < ids.length; start += 100) {
+    const params = new URLSearchParams(ids.slice(start, start + 100).map((id) => ["user_id", id]));
+    people.push(...await request<GoAccount[]>(token, `${accountApiBase()}/api/v1/account/people?${params}`, {}, []));
+  }
+  return people;
 }
