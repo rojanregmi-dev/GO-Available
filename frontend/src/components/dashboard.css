@@ -311,6 +311,10 @@ body:has(.dashboard) {
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
 }
 
+.dashboard-avatar {
+  overflow: hidden;
+}
+
 /* ================= Main Content ================= */
 
 .dashboard-content {
@@ -1414,6 +1418,14 @@ body:has(.dashboard) {
   font-weight: 800;
   font-size: 1.35rem;
   box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.profile-avatar img,
+.dashboard-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .profile-avatar-live {
@@ -1482,6 +1494,124 @@ body:has(.dashboard) {
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ink-tertiary);
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  justify-content: center;
+}
+
+.profile-photo-btn {
+  cursor: pointer;
+}
+
+.profile-edit {
+  width: 100%;
+  display: grid;
+  gap: 0.7rem;
+  text-align: left;
+}
+
+.profile-edit label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.profile-edit input,
+.profile-edit select {
+  min-height: 2.45rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.profile-calendar,
+.profile-day-agenda {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 1rem;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.profile-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.profile-calendar-head h2,
+.profile-calendar-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+}
+
+.profile-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.profile-calendar-dow {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+}
+
+.profile-calendar-day {
+  min-height: 3.1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--canvas);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.15rem;
+}
+
+.profile-calendar-day.is-outside {
+  opacity: 0.45;
+}
+
+.profile-calendar-day.is-selected {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+.profile-calendar-day i {
+  min-width: 1.1rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.profile-agenda-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.profile-agenda-item p {
+  margin: 0.2rem 0 0;
+  color: var(--ink-secondary);
+  font-size: 0.86rem;
 }
 
 /* ================= Bottom Navigation ================= */

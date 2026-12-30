@@ -4,7 +4,25 @@ export type GoAccount = {
   user_id: string;
   username: string;
   display_name: string;
+  avatar_url?: string | null;
 };
+
+export type CalendarKind = "PLAN" | "EVENT" | "MEETING";
+export type CalendarEntry = {
+  id: string;
+  title: string;
+  kind: CalendarKind;
+  starts_at: string;
+  ends_at: string | null;
+  place: string;
+  note: string;
+};
+
+export function avatarSrc(account: Pick<GoAccount, "avatar_url"> | null | undefined) {
+  if (!account?.avatar_url) return "";
+  if (account.avatar_url.startsWith("http")) return account.avatar_url;
+  return `${accountApiBase()}${account.avatar_url}`;
+}
 
 export function accountApiBase() {
   const configured = import.meta.env.VITE_ACCOUNT_API_URL?.trim();
@@ -56,6 +74,64 @@ function usernameFromEmail(email: string) {
 export function findPerson(token: string, username: string) {
   const params = new URLSearchParams({ username });
   return request<GoAccount[]>(token, `${accountApiBase()}/api/v1/account/people?${params}`, {}, []);
+}
+
+export function updateAccount(
+  token: string,
+  body: { display_name?: string; username?: string },
+) {
+  return request<GoAccount>(token, `${accountApiBase()}/api/v1/account/me`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function uploadAvatar(token: string, file: File) {
+  const body = new FormData();
+  body.append("avatar", file);
+  const response = await fetch(`${accountApiBase()}/api/v1/account/me/avatar`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body,
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    throw new Error(
+      typeof data?.detail === "string" ? data.detail : "The profile picture could not be saved.",
+    );
+  }
+  return (await response.json()) as GoAccount;
+}
+
+export function listCalendar(token: string, from: string, to: string) {
+  const params = new URLSearchParams({ from, to });
+  return request<CalendarEntry[]>(
+    token,
+    `${accountApiBase()}/api/v1/account/calendar?${params}`,
+  );
+}
+
+export function createCalendarEntry(
+  token: string,
+  body: {
+    title: string;
+    kind: CalendarKind;
+    starts_at: string;
+    ends_at?: string | null;
+    place?: string;
+    note?: string;
+  },
+) {
+  return request<CalendarEntry>(token, `${accountApiBase()}/api/v1/account/calendar`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteCalendarEntry(token: string, id: string) {
+  return request<void>(token, `${accountApiBase()}/api/v1/account/calendar/${id}`, {
+    method: "DELETE",
+  });
 }
 
 export async function loadPeople(token: string, ids: string[]) {

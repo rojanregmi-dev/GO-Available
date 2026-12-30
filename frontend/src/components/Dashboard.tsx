@@ -6,7 +6,7 @@ import { ProfilePage } from "../pages/ProfilePage";
 import { MessagesPage } from "../pages/MessagesPage";
 import { authClient } from "../lib/auth";
 import { previewIdentity } from "../lib/previewIdentity";
-import { ensureAccount, type GoAccount } from "../lib/account";
+import { avatarSrc, ensureAccount, type GoAccount } from "../lib/account";
 import { BottomNavigation, type Tab } from "./BottomNavigation";
 import "./dashboard.css";
 import { LiveInbox, useLiveInbox } from "../hooks/useLiveInbox";
@@ -57,6 +57,7 @@ export function Dashboard({ session }: { session: Session | null }) {
     account?.display_name ||
     (typeof user?.user_metadata.display_name === "string" ? user.user_metadata.display_name : "") ||
     "You";
+  const photo = avatarSrc(account);
 
   function showParty(id: string) {
     setPartyTarget(id);
@@ -118,7 +119,7 @@ export function Dashboard({ session }: { session: Session | null }) {
                 aria-label="Profile"
                 onClick={() => setTab("profile")}
               >
-                {initials(displayName)}
+                {photo ? <img src={photo} alt="" /> : initials(displayName)}
               </button>
             </div>
           </div>
@@ -160,6 +161,8 @@ export function Dashboard({ session }: { session: Session | null }) {
               onCreate={() => setTab("available")}
               token={token}
               onParty={showParty}
+              account={account}
+              onAccountChange={setAccount}
             />
           )}
           {tab === "inbox" && (

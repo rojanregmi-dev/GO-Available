@@ -24,6 +24,7 @@ class Account(models.Model):
         validators=[validate_username],
     )
     display_name = models.CharField(max_length=80, blank=True)
+    avatar = models.ImageField(upload_to="avatars/", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -35,3 +36,30 @@ class Account(models.Model):
 
     def __str__(self):
         return f"@{self.username}"
+
+
+class CalendarEntry(models.Model):
+    class Kind(models.TextChoices):
+        PLAN = "PLAN", "Plan"
+        EVENT = "EVENT", "Event"
+        MEETING = "MEETING", "Meeting"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    account = models.ForeignKey(
+        Account, on_delete=models.CASCADE, related_name="calendar_entries"
+    )
+    title = models.CharField(max_length=80)
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.PLAN)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    place = models.CharField(max_length=120, blank=True)
+    note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["starts_at", "id"]
+        indexes = [models.Index(fields=["account", "starts_at"])]
+
+    def __str__(self):
+        return self.title
