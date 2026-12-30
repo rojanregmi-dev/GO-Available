@@ -1,36 +1,84 @@
 import { feedTabLabel } from "../lib/labels";
 import type { DiscoveryListing } from "../lib/discovery";
 
-export function DiscoveryCard({ item, saved, onSave, join }: {
+export function DiscoveryCard({
+  item,
+  saved,
+  onSave,
+  join,
+}: {
   item: DiscoveryListing;
   saved: boolean;
   onSave: () => void;
   join?: React.ReactNode;
 }) {
   const photo = item.photo
-    ? `https://images.unsplash.com/photo-${item.photo}?auto=format&fit=crop&w=500&q=80`
+    ? `https://images.unsplash.com/photo-${item.photo}?auto=format&fit=crop&w=640&q=80`
     : "";
+  const isNow = item.mode === "ACTIVITY" && item.period === "NOW";
+  const isFull = item.mode === "ACTIVITY" && !item.spots_left;
 
   return (
     <article className="discovery-card">
       <div className="discovery-photo" data-photo={item.theme || item.id}>
-        {photo && <img src={photo} alt="" onError={(event) => { event.currentTarget.hidden = true; }} />}
+        {photo && (
+          <img
+            src={photo}
+            alt=""
+            loading="lazy"
+            onError={(event) => {
+              event.currentTarget.hidden = true;
+            }}
+          />
+        )}
+        <span className="discovery-badge" data-mode={item.mode}>
+          {isNow && <span className="discovery-live-dot" aria-hidden="true" />}
+          {isNow ? "Available now" : feedTabLabel(item.mode)}
+        </span>
+        <button
+          className="discovery-save"
+          type="button"
+          aria-label={`Save ${item.title}`}
+          aria-pressed={saved}
+          onClick={onSave}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill={saved ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          >
+            <path d="M6.5 4h11a1 1 0 0 1 1 1v15l-6.5-3.8L5.5 20V5a1 1 0 0 1 1-1Z" />
+          </svg>
+        </button>
       </div>
       <div className="discovery-card-copy">
-        <span className="discovery-badge" data-mode={item.mode}>
-          {item.mode === "ACTIVITY" && item.period === "NOW" ? "Available now" : feedTabLabel(item.mode)}
-        </span>
         <h2>{item.title}</h2>
-        <p><span aria-hidden="true">⌖</span> {item.place}</p>
-        <p><span aria-hidden="true">◷</span> {item.time_label}</p>
-        <p className="discovery-detail">{item.mode === "ACTIVITY" && !item.spots_left ? "Full · " + item.capacity + "/" + item.capacity : item.detail}</p>
-        {join}
+        <div className="discovery-meta-list">
+          <p className="discovery-meta">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 10c0 5-8 11.5-8 11.5S4 15 4 10a8 8 0 1 1 16 0Z" />
+              <circle cx="12" cy="10" r="2.7" />
+            </svg>
+            <span>{item.place}</span>
+          </p>
+          <p className="discovery-meta">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.5V12l3 2" />
+            </svg>
+            <span>{item.time_label}</span>
+          </p>
+        </div>
+        <div className="discovery-card-footer">
+          <p className={`discovery-detail ${isFull ? "is-full" : ""}`}>
+            {isFull ? `Full · ${item.capacity}/${item.capacity}` : item.detail}
+          </p>
+          {join}
+        </div>
       </div>
-      <button className="discovery-save" type="button" aria-label={`Save ${item.title}`} aria-pressed={saved} onClick={onSave}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill={saved ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
-          <path d="M6 4h12v16l-6-4-6 4z" />
-        </svg>
-      </button>
     </article>
   );
 }
