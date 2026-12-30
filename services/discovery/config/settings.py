@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,6 +9,8 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
+# Each service starts in its own directory, alongside the shared runtime.
+sys.path.append(str(BASE_DIR.parent))
 
 
 def env_bool(name, default=False):
@@ -221,3 +224,12 @@ def service_origin(name):
 ACCOUNT_SERVICE_URL = service_origin("ACCOUNT_SERVICE_URL")
 
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
+
+SERVICE_NAME = "discovery"
+RATE_LIMIT_REDIS_URL = os.getenv("RATE_LIMIT_REDIS_URL", "").strip() or REDIS_URL
+if not RATE_LIMIT_REDIS_URL and not DEBUG:
+    raise ImproperlyConfigured("Set RATE_LIMIT_REDIS_URL or REDIS_URL in production.")
+RATE_LIMIT_NAMESPACE = os.getenv("RATE_LIMIT_NAMESPACE", "goa")
+MIDDLEWARE.append("goa_runtime.limits.RequestLimit")
+
+HTTP_IP_PER_MINUTE = int(os.getenv("HTTP_IP_PER_MINUTE", "3000"))

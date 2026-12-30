@@ -1,6 +1,8 @@
 from unittest.mock import patch
 from uuid import uuid4
 
+from goa_runtime.identity import Principal
+from goa_runtime.http import circuit
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -11,6 +13,16 @@ class PartyChatTests(TestCase):
     """Account supplies the caller, Discovery supplies the current roster."""
 
     def setUp(self):
+        subjects = {}
+        circuit.cache_clear()
+        self.enterContext(
+            patch(
+                "goa_runtime.identity.verify",
+                side_effect=lambda token: Principal(
+                    subjects.setdefault(token, uuid4()), 4102444800
+                ),
+            )
+        )
         self.host_id, self.guest_id, listing_id = uuid4(), uuid4(), uuid4()
         self.host = APIClient(HTTP_AUTHORIZATION="Bearer host")
         self.guest = APIClient(HTTP_AUTHORIZATION="Bearer guest")
@@ -25,6 +37,9 @@ class PartyChatTests(TestCase):
         }
         upstream = self.enterContext(patch("api.dependencies._get_json"))
         upstream.side_effect = self.upstream
+        self.enterContext(
+            patch("goa_runtime.identity.get_json", side_effect=self.upstream)
+        )
 
     def upstream(self, origin, path, authorization, dependency):
         if dependency == "Account":

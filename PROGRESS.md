@@ -405,3 +405,13 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - `.venv/bin/python scripts/check_post_chat.py --browser` passed with a local issuer, four temporary PostgreSQL databases, Redis and three Chrome sessions. Concurrent copies of a post returned one ID. Competing approvals filled only one final spot. A replacement guest saw earlier history and shared a plan. The host closed the post.
 - No new teach-back recorded. Review why a waitlisted guest cannot read history and what changes when the host accepts them.
 - Next step is the [staging check](docs/HOSTED_PARTY_CHAT.md#staging-check) with real Supabase accounts behind the HTTPS gateway. Verify Google sign-in and automatic chat entry there, then repeat on an iPhone build. Local test accounts bypass the Google sign-in screen.
+
+## Shared service protection and WebSocket refresh
+
+- Activity work through `6d8a5c7` was merged in PR #34. These runtime changes are **not committed**.
+- Added shared Redis request limits and readiness checks, local token verification, short-lived Account ID caching and pooled HTTP GETs with bounded retries and a per-worker circuit breaker. Permission checks still use live service data. See [service limits and failures](docs/HOSTED_PARTY_CHAT.md#service-limits-and-failures).
+- Social and Messaging now use bounded PostgreSQL pools, console logging and response security headers. The web client renews an authenticated WebSocket in place. Messaging checks expiry and rejects a change of identity.
+- `make check` passed 45 Account, 31 Discovery, 10 Social, 29 Messaging and 8 web tests, plus formatting, migrations, schemas, TypeScript and the web build. The local HTTPS/WSS workflow passed token renewal, cross-account rejection and the three-browser post, waitlist and chat flow with a local issuer.
+- Built all four Docker images. Temporary containers passed health, readiness and header checks. Two Social replicas shared one Redis budget. Three requests under a two-request limit returned 401, 401, 429. Local APIs were restarted and passed readiness behind the web proxy.
+- No new teach-back recorded. Review why caching an account ID does not replace a party membership check.
+- Next step before release is to confirm the status of the previously reported Supabase secret and weak test password with the project owner. Replace and revoke any still-active exposed credential, reset the test password, and verify hosted sign-in and socket renewal. No hosted credentials were changed or verified here.

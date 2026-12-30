@@ -20,11 +20,42 @@ export function FeedModeTabs({ value, onChange }: FeedModeTabsProps) {
           className={`chip chip-mode ${value === mode ? "chip-active" : ""}`}
           onClick={() => onChange(mode)}
         >
-          <svg className="category-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            {mode === "ALL" ? <><path d="M5 13v-3a7 7 0 0 1 14 0v3M5 12H3v6h4v-6H5m14 0h2v6h-4v-6h2M17 19c-1 2-4 2-6 2"/><circle cx="12" cy="10" r="3"/></> : null}
-            {mode === "EARN" ? <><path d="m8 3 2 4h4l2-4zM9 8c-2 3-5 5-5 9 0 5 16 5 16 0 0-4-3-6-5-9Z"/><path d="M14 12h-3a1.5 1.5 0 0 0 0 3h2a1.5 1.5 0 0 1 0 3h-3m2-7v8"/></> : null}
-            {mode === "MEET" ? <><circle cx="9" cy="7" r="3"/><path d="M2 21v-3a7 7 0 0 1 14 0v3ZM16 4a3 3 0 0 1 0 6m2 3c3 0 4 3 4 6h-3"/></> : null}
-            {mode === "ACTIVITY" ? <><circle cx="15" cy="4" r="2"/><path d="m8 8 4-2 3 5 5 1m-8-6-3 8 5 3-2 5m-3-8-3 5H2M8 8l-3 4"/></> : null}
+          <svg
+            className="category-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            {mode === "ALL" && (
+              <>
+                <rect x="3.5" y="3.5" width="7" height="7" rx="1.6" />
+                <rect x="13.5" y="3.5" width="7" height="7" rx="1.6" />
+                <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
+                <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" />
+              </>
+            )}
+            {mode === "EARN" && (
+              <>
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M14.5 9.2c-.5-.8-1.4-1.2-2.5-1.2-1.5 0-2.5.8-2.5 1.9 0 1.2 1 1.6 2.6 2 1.6.4 2.6.9 2.6 2.1 0 1.2-1.1 2-2.7 2-1.2 0-2.2-.5-2.7-1.3M12 6.5v11" />
+              </>
+            )}
+            {mode === "MEET" && (
+              <>
+                <circle cx="9" cy="8.5" r="3" />
+                <path d="M3 19.5c.6-2.9 2.9-4.8 6-4.8s5.4 1.9 6 4.8" />
+                <path d="M16.5 6.2a2.5 2.5 0 0 1 0 4.6M18 14.8c1.6.6 2.7 2 3 4.2" />
+              </>
+            )}
+            {mode === "ACTIVITY" && (
+              <>
+                <path d="M13 2.5 5 13.5h6l-1 8 9-11h-6Z" />
+              </>
+            )}
           </svg>
           {feedTabLabel(mode)}
         </button>
@@ -49,7 +80,9 @@ const TIME_TAB_LABELS: Record<string, string> = {
 };
 
 export function TimeTabs({ value, onChange, dashboard = false }: TimeTabsProps) {
-  const filters = dashboard ? ["NOW", "TODAY", "TONIGHT", "THIS_WEEK"] : ["ALL", "NOW", "TODAY", "TOMORROW", "TONIGHT", "THIS_WEEK"];
+  const filters = dashboard
+    ? ["NOW", "TODAY", "TONIGHT", "THIS_WEEK"]
+    : ["ALL", "NOW", "TODAY", "TOMORROW", "TONIGHT", "THIS_WEEK"];
   return (
     <div className="chip-row chip-row-time" role="tablist" aria-label="Time">
       {filters.map((filter) => (

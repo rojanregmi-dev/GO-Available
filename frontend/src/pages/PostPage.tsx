@@ -29,7 +29,9 @@ export function PostPage({
   const [note, setNote] = useState("");
   const devPreview = import.meta.env.DEV && !token && new URLSearchParams(location.search).get("preview") === "discover";
   const pending = useRef<{
-    fingerprint: string; key: string; body: Parameters<typeof createDiscoveryListing>[1];
+    fingerprint: string;
+    key: string;
+    body: Parameters<typeof createDiscoveryListing>[1];
   } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -48,16 +50,17 @@ export function PostPage({
     try {
       if (Boolean(latitude) !== Boolean(longitude)) throw new Error("Enter both latitude and longitude.");
       const preview = devPreview ? previewIdentity() : null;
-      const userId = token
-        ? (await ensureAccount(token, email, displayName)).user_id
-        : preview!.userId;
+      const userId = token ? (await ensureAccount(token, email, displayName)).user_id : preview!.userId;
       if (!pending.current || pending.current.fingerprint !== fingerprint) {
-        const location = latitude && longitude
-          ? { latitude: Number(latitude), longitude: Number(longitude) }
-          : await readLocation(devPreview);
+        const location =
+          latitude && longitude
+            ? { latitude: Number(latitude), longitude: Number(longitude) }
+            : await readLocation(devPreview);
         const window = timeWindow(when);
         pending.current = {
-          fingerprint, key: crypto.randomUUID(), body: {
+          fingerprint,
+          key: crypto.randomUUID(),
+          body: {
             user_id: userId,
             title,
             mode,
@@ -73,7 +76,9 @@ export function PostPage({
         };
       }
       const listing = await createDiscoveryListing(
-        token ? { token } : { devUserId: preview!.devUserId }, pending.current.body, pending.current.key,
+        token ? { token } : { devUserId: preview!.devUserId },
+        pending.current.body,
+        pending.current.key,
       );
       pending.current = null;
       setNote("Your post is live.");
@@ -85,39 +90,117 @@ export function PostPage({
     }
   }
 
-  if (!token && !devPreview) return <section className="post-panel"><h1>Post</h1><p><a href="/">Sign in</a> to create a post.</p></section>;
+  if (!token && !devPreview) {
+    return (
+      <div className="post-shell">
+        <section className="post-panel preview-card">
+          <h1>Create a post</h1>
+          <p>Sign in to share what you’re up to with people nearby.</p>
+          <a className="post-submit" href="/">
+            Sign in
+          </a>
+        </section>
+      </div>
+    );
+  }
 
   return (
-    <form className="post-panel" onSubmit={(event) => void submit(event)}>
-      <h1>Post</h1>
-      <p>This shows up as a bubble on your profile and in other people’s nearby feed.</p>
-      <div className="chip-row" role="group" aria-label="Post type">
-        {MODES.map((item) => (
-          <button key={item} type="button" className={`chip ${mode === item ? "chip-active" : ""}`} aria-pressed={mode === item} onClick={() => setMode(item)}>
-            {MODE_LABELS[item]}
-          </button>
-        ))}
-      </div>
-      <label>Title<input name="title" required maxLength={80} placeholder="Pickup basketball" /></label>
-      <label>Place<input name="place" required maxLength={120} placeholder="Rec Center" /></label>
-      <label>Detail<input name="detail" maxLength={500} placeholder="Anything guests should know" /></label>
-      <details><summary>Set location manually</summary>
-        <p>Leave both fields empty to use your current location.</p>
-        <label>Latitude<input name="latitude" type="number" step="any" min={-90} max={90} /></label>
-        <label>Longitude<input name="longitude" type="number" step="any" min={-180} max={180} /></label>
-      </details>
-      {mode === "ACTIVITY" && <label>Guest spots<input name="capacity" type="number" min={1} max={100} defaultValue={7} required /></label>}
-      <div className="chip-row" role="group" aria-label="When">
-        {WHEN.map((item) => (
-          <button key={item} type="button" className={`chip chip-small ${when === item ? "chip-active" : ""}`} aria-pressed={when === item} onClick={() => setWhen(item)}>
-            {WHEN_LABELS[item]}
-          </button>
-        ))}
-      </div>
-      {error && <p className="post-error" role="alert">{error}</p>}
-      {note && <p role="status">{note}</p>}
-      <button className="post-submit" type="submit" disabled={busy}>{busy ? "Posting…" : "Post"}</button>
-    </form>
+    <div className="post-shell">
+      <form className="post-panel" onSubmit={(event) => void submit(event)}>
+        <div className="post-header">
+          <h1>Create a post</h1>
+          <p>Shows up as a bubble on your profile and in the nearby feed.</p>
+        </div>
+
+        <div className="post-field-group">
+          <span className="post-field-label">Type</span>
+          <div className="post-segmented" role="group" aria-label="Post type">
+            {MODES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={mode === item}
+                onClick={() => setMode(item)}
+              >
+                {MODE_LABELS[item]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label>
+          Title
+          <input name="title" required maxLength={80} placeholder="Pickup basketball" />
+        </label>
+
+        <div className={mode === "ACTIVITY" ? "post-two-col" : undefined}>
+          <label>
+            Place
+            <input name="place" required maxLength={120} placeholder="Rec Center" />
+          </label>
+          {mode === "ACTIVITY" && (
+            <label>
+              Guest spots
+              <input name="capacity" type="number" min={1} max={100} defaultValue={7} required />
+            </label>
+          )}
+        </div>
+
+        <label>
+          Detail
+          <input name="detail" maxLength={500} placeholder="Anything guests should know" />
+        </label>
+
+        <div className="post-field-group">
+          <span className="post-field-label">When</span>
+          <div className="chip-row" role="group" aria-label="When">
+            {WHEN.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={`chip chip-small ${when === item ? "chip-active" : ""}`}
+                aria-pressed={when === item}
+                onClick={() => setWhen(item)}
+              >
+                {WHEN_LABELS[item]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <details className="post-details">
+          <summary>Set location manually</summary>
+          <div className="post-details-body">
+            <p>Leave both fields empty to use your current location.</p>
+            <div className="post-two-col">
+              <label>
+                Latitude
+                <input name="latitude" type="number" step="any" min={-90} max={90} placeholder="29.888" />
+              </label>
+              <label>
+                Longitude
+                <input name="longitude" type="number" step="any" min={-180} max={180} placeholder="-97.941" />
+              </label>
+            </div>
+          </div>
+        </details>
+
+        {error && (
+          <p className="post-error" role="alert">
+            {error}
+          </p>
+        )}
+        {note && (
+          <p className="post-success" role="status">
+            {note}
+          </p>
+        )}
+
+        <button className="post-submit" type="submit" disabled={busy}>
+          {busy ? "Posting…" : "Post"}
+        </button>
+      </form>
+    </div>
   );
 }
 

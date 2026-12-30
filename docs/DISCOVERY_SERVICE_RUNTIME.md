@@ -63,11 +63,11 @@ Nearby uses a latitude/longitude bounding box, then a haversine distance check. 
 
 ```zsh
 cd services/discovery
-python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --graceful-timeout 30
 ```
 
 ```zsh
 docker build -f services/discovery/Dockerfile .
 ```
 
-Use a Discovery database that is separate from Account. `DATABASE_URL` is required. Production also requires `DJANGO_SECRET_KEY` and `SUPABASE_URL`. `ALLOW_DEV_AUTH_HEADER` only works when `DJANGO_DEBUG=true`.
+Use a Discovery database that is separate from Account. `DATABASE_URL` is required. Production also requires `DJANGO_SECRET_KEY`, `SUPABASE_URL` and a shared rate-limit store (`REDIS_URL` or `RATE_LIMIT_REDIS_URL`). `ALLOW_DEV_AUTH_HEADER` only works when `DJANGO_DEBUG=true`.

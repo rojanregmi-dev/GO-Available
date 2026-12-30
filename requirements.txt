@@ -65,6 +65,8 @@ psycopg[binary]==3.3.6
     # via -r requirements.in
 psycopg-binary==3.3.6
     # via psycopg
+psycopg-pool==3.3.4
+    # via -r requirements.in
 pycparser==3.11
     # via cffi
 pyjwt[crypto]==2.15.0
@@ -95,11 +97,14 @@ typing-extensions==4.16.0
     #   black
     #   cryptography
     #   psycopg
+    #   psycopg-pool
     #   pyjwt
     #   referencing
     #   uvicorn
 uritemplate==4.2.0
     # via drf-spectacular
+urllib3==2.8.1
+    # via -r requirements.in
 uvicorn==0.54.0
     # via -r requirements.in
 websockets==15.0.1

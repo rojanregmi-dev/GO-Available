@@ -8,15 +8,33 @@ Build each service with its Dockerfile from the repository root. Give Account, D
 
 | Service | Required production settings |
 | --- | --- |
-| All | `DJANGO_DEBUG=false`, a strong `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, the service's `DATABASE_URL`, and the platform's `PORT` |
+| All | `DJANGO_DEBUG=false`, a strong `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, the service's `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_AUDIENCE`, the platform's `PORT` and a shared Redis URL for limits |
 | Account | `SUPABASE_URL`, token audience as configured by Supabase, `ALLOW_DEV_AUTH_HEADER=false` |
 | Discovery | Account's HTTPS origin in `ACCOUNT_SERVICE_URL`, the same Supabase issuer and audience, `ALLOW_DEV_AUTH_HEADER=false` |
 | Social | Account's HTTPS origin in `ACCOUNT_SERVICE_URL`, a randomly generated `SOCIAL_MESSAGING_KEY` |
 | Messaging | HTTPS origins in `ACCOUNT_SERVICE_URL`, `DISCOVERY_SERVICE_URL`, and `SOCIAL_SERVICE_URL`, plus the same `SOCIAL_MESSAGING_KEY` |
 
-Give Discovery and Messaging the same private Redis instance using `REDIS_URL`. Set Messaging’s `WS_ORIGINS` to the comma-separated list of exact HTTPS web origins. Forward WebSocket upgrades at `/messaging-api/api/v1/messaging/live` to Messaging’s `/api/v1/messaging/live`, preserve the Origin header and allow an idle timeout above 60 seconds. See the [live protocol](SOCIAL_AND_MESSAGING.md#live-updates-and-recovery).
+Set `REDIS_URL` on all four services. Discovery and Messaging must share the same private Redis instance for live events. Set Messaging’s `WS_ORIGINS` to the comma-separated list of exact HTTPS web origins. Forward WebSocket upgrades at `/messaging-api/api/v1/messaging/live` to Messaging’s `/api/v1/messaging/live`, preserve the Origin header and allow an idle timeout above 60 seconds. See the [live protocol](SOCIAL_AND_MESSAGING.md#live-updates-and-recovery).
 
 The hosted web gateway should forward `/account-api/*`, `/discovery-api/*`, `/social-api/*`, and `/messaging-api/*` to their services, stripping the prefix and forwarding `Authorization`. Serve the built frontend and these routes from the same HTTPS origin. Configure the public Supabase URL and publishable key at frontend build time. Register that web origin's auth callback in Supabase. A native iOS client can call the same gateway paths over HTTPS. A native sign-in callback and actual iOS app still need their own configuration and device test.
+
+## Service limits and failures
+
+Each service uses atomic Redis counters. Replicas of a service must share `RATE_LIMIT_REDIS_URL` and `RATE_LIMIT_NAMESPACE` (default `goa`). The URL defaults to `REDIS_URL`. Use a separate limit store to keep HTTP polling available during a live Redis outage. In production a missing limit URL prevents startup. An unavailable limit store returns `503` with `Retry-After`, and readiness fails. The process health endpoint stays available. A debug preview with neither URL uses local counters.
+
+| Scope | Default window | Setting |
+| --- | --- | --- |
+| HTTP per service and peer IP, excluding health and readiness | 3,000/min | `HTTP_IP_PER_MINUTE` |
+| Account creation and profile updates per verified subject | 5/min and 10/min | `ACCOUNT_CREATE_THROTTLE_RATE`, `ACCOUNT_UPDATE_THROTTLE_RATE` |
+| Discovery writes per verified subject | 30/min | `DISCOVERY_WRITE_THROTTLE_RATE` |
+| Social and Messaging per verified subject in each service | 600 reads/min and 120 writes/min | `USER_READ_PER_MINUTE`, `USER_WRITE_PER_MINUTE` |
+| Messaging WebSocket handshakes per peer IP and authenticated inbound frames per subject | 120/min and 60/min | `WS_CONNECT_PER_MINUTE`, `WS_FRAMES_PER_MINUTE` |
+
+HTTP limits return `429` and a retry delay. The IP limit uses the immediate peer. A gateway can share one budget across callers, so configure per-client limits at the gateway and size the service budget for the combined traffic. Only enable `DJANGO_TRUST_PROXY_SSL_HEADER=true` behind a trusted gateway that replaces client-supplied forwarded protocol headers and prevents direct access to the service.
+
+Social, Messaging and Discovery verify signed tokens locally and cache successful Account ID mappings for at most 30 seconds per worker or until token expiry, whichever comes first. Account changes can take that long to propagate. Friendship, block and party membership decisions are fetched separately. Service GETs use a bounded HTTPS connection pool with redirects disabled. A connection failure or a 502, 503 or 504 allows one retry. After three consecutive failed calls a worker pauses requests to that origin for five seconds before probing again.
+
+Containers default to two workers (`WEB_CONCURRENCY`) and a 30 second shutdown window (`GRACEFUL_TIMEOUT`). Gunicorn uses two threads per worker (`GUNICORN_THREADS`). Social and Messaging use psycopg pools with up to five PostgreSQL connections per worker (`DB_POOL_MAX_SIZE`). Budget connections across all replicas. Include `services/goa_runtime` when deploying outside Docker.
 
 ## Party API sequence
 

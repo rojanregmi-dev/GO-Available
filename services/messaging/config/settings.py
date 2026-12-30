@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,6 +9,8 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
+# Each service starts in its own directory, alongside the shared runtime.
+sys.path.append(str(BASE_DIR.parent))
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or ("local-messaging-only" if DEBUG else "")
 if not SECRET_KEY:
@@ -21,7 +24,10 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "api",
 ]
-MIDDLEWARE = ["django.middleware.security.SecurityMiddleware"]
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 USE_TZ = True
@@ -61,6 +67,7 @@ SOCIAL_MESSAGING_KEY = os.getenv("SOCIAL_MESSAGING_KEY", "")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_THROTTLE_CLASSES": ["goa_runtime.limits.UserThrottle"],
     "DEFAULT_PERMISSION_CLASSES": [],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
@@ -86,3 +93,37 @@ REDIS_URL = os.getenv("REDIS_URL", "").strip()
 WS_ORIGINS = os.getenv(
     "WS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173" if DEBUG else ""
 ).split(",")
+
+SUPABASE_URL = service_origin("SUPABASE_URL")
+if not SUPABASE_URL and not DEBUG:
+    raise ImproperlyConfigured("SUPABASE_URL is required in production.")
+SUPABASE_JWT_ISSUER = f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else ""
+SUPABASE_JWKS_URL = (
+    f"{SUPABASE_JWT_ISSUER}/.well-known/jwks.json" if SUPABASE_URL else ""
+)
+SUPABASE_JWT_AUDIENCE = os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated")
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "false").lower() == "true"
+if os.getenv("DJANGO_TRUST_PROXY_SSL_HEADER", "false").lower() == "true":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+from goa_runtime.config import logging_config, postgres_pool
+
+LOGGING = logging_config()
+postgres_pool(DATABASES["default"])
+
+SERVICE_NAME = "messaging"
+RATE_LIMIT_REDIS_URL = os.getenv("RATE_LIMIT_REDIS_URL", "").strip() or REDIS_URL
+if not RATE_LIMIT_REDIS_URL and not DEBUG:
+    raise ImproperlyConfigured("Set RATE_LIMIT_REDIS_URL or REDIS_URL in production.")
+RATE_LIMIT_NAMESPACE = os.getenv("RATE_LIMIT_NAMESPACE", "goa")
+MIDDLEWARE.append("goa_runtime.limits.RequestLimit")
+
+HTTP_IP_PER_MINUTE = int(os.getenv("HTTP_IP_PER_MINUTE", "3000"))
+
+USER_READ_PER_MINUTE = int(os.getenv("USER_READ_PER_MINUTE", "600"))
+USER_WRITE_PER_MINUTE = int(os.getenv("USER_WRITE_PER_MINUTE", "120"))
+
+WS_CONNECT_PER_MINUTE = int(os.getenv("WS_CONNECT_PER_MINUTE", "120"))
+WS_FRAMES_PER_MINUTE = int(os.getenv("WS_FRAMES_PER_MINUTE", "60"))

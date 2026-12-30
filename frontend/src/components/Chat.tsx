@@ -14,21 +14,57 @@ function messageOrder(a: Message, b: Message) {
   return left < right ? -1 : left > right ? 1 : a.id.localeCompare(b.id);
 }
 
-export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy, onBlock, onBack }:
-  { token: string; userId: string; chat: { id: string }; peerName: string; senderNames?: Record<string, string>; blocked?: boolean; busy?: boolean; onBlock?: () => void; onBack: () => void }) {
-  const sender = (id: string) => id === userId ? "You" : senderNames ? senderNames[id] || historicalNames[id] || "Guest" : peerName;
+export function Chat({
+  token,
+  userId,
+  chat,
+  peerName,
+  senderNames,
+  blocked,
+  busy,
+  onBlock,
+  onBack,
+}: {
+  token: string;
+  userId: string;
+  chat: { id: string };
+  peerName: string;
+  senderNames?: Record<string, string>;
+  blocked?: boolean;
+  busy?: boolean;
+  onBlock?: () => void;
+  onBack: () => void;
+}) {
+  const sender = (id: string) =>
+    id === userId ? "You" : senderNames ? senderNames[id] || historicalNames[id] || "Guest" : peerName;
   const [messages, setMessages] = useState<Message[]>([]);
   const [historicalNames, setHistoricalNames] = useState<Record<string, string>>({});
-  const unknown = senderNames ? [...new Set(messages.map((item) => item.sender_user_id)
-    .filter((id) => id !== userId && !senderNames[id] && !historicalNames[id]))].sort().join(",") : "";
+  const unknown = senderNames
+    ? [
+        ...new Set(
+          messages
+            .map((item) => item.sender_user_id)
+            .filter((id) => id !== userId && !senderNames[id] && !historicalNames[id]),
+        ),
+      ]
+        .sort()
+        .join(",")
+    : "";
   useEffect(() => {
     if (!unknown) return;
     let active = true;
-    void loadPeople(token, unknown.split(",")).then((people) => {
-      if (active) setHistoricalNames((prior) => ({ ...prior,
-        ...Object.fromEntries(people.map((p) => [p.user_id, p.display_name || p.username])) }));
-    }).catch(() => {});
-    return () => { active = false; };
+    void loadPeople(token, unknown.split(","))
+      .then((people) => {
+        if (active)
+          setHistoricalNames((prior) => ({
+            ...prior,
+            ...Object.fromEntries(people.map((p) => [p.user_id, p.display_name || p.username])),
+          }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [token, unknown]);
   const { listen, connected, refresh } = useContext(LiveInbox);
   const { history, status } = useChatStatus(token, chat.id, userId, messages);
@@ -38,6 +74,7 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
     const node = history.current;
     if (node && atBottom.current) node.scrollTop = node.scrollHeight;
   }, [lastId]);
+
   function delivery(id: string) {
     const delivered = status.receipts.filter((row) => row.message_id === id);
     const readers = delivered.filter((row) => row.read_at);
@@ -45,6 +82,7 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
     if (!delivered.length) return "Sent";
     return "Delivered to " + delivered.length + (readers.length ? " · Read by " + readers.length : "");
   }
+
   const [canLoadOlder, setCanLoadOlder] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
   const [plan, setPlan] = useState(false);
@@ -56,8 +94,9 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
   const lifetime = useRef<AbortController | null>(null);
 
   const merge = useCallback((items: Message[]) => {
-    setMessages((previous) => [...new Map([...previous, ...items].map((item) => [item.id, item])).values()]
-      .sort(messageOrder));
+    setMessages((previous) =>
+      [...new Map([...previous, ...items].map((item) => [item.id, item])).values()].sort(messageOrder),
+    );
   }, []);
 
   useEffect(() => {
@@ -82,18 +121,25 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
         }
         if (controller.signal.aborted) return;
         merge(pending);
-        setError((text) => text === "Reconnecting to chat…" ? "" : text);
+        setError((text) => (text === "Reconnecting to chat…" ? "" : text));
         if (firstLoad) setCanLoadOlder(page.length === PAGE_SIZE);
         latest.current = page[0]?.id ?? null;
         setInitialLoad(false);
-      } catch (cause) {
-        if (!controller.signal.aborted) { setError("Reconnecting to chat…"); setInitialLoad(false); }
+      } catch {
+        if (!controller.signal.aborted) {
+          setError("Reconnecting to chat…");
+          setInitialLoad(false);
+        }
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(() => void update(), connected ? 30000 : 4000);
       }
     }
     void update();
-    return () => { unsubscribe(); controller.abort(); clearTimeout(timer); };
+    return () => {
+      unsubscribe();
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [token, chat.id, merge, connected, listen]);
 
   async function loadOlder() {
@@ -107,7 +153,9 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
       setCanLoadOlder(page.length === PAGE_SIZE);
     } catch (cause) {
       if (!controller.signal.aborted) setError(errorText(cause));
-    } finally { setLoadingOlder(false); }
+    } finally {
+      setLoadingOlder(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -116,13 +164,18 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
     const form = event.currentTarget;
     const data = new FormData(form);
     const body = String(data.get(plan ? "title" : "body") ?? "").trim();
-    if (!body) { setError(plan ? "Enter a plan title." : "Enter a message."); return; }
+    if (!body) {
+      setError(plan ? "Enter a plan title." : "Enter a message.");
+      return;
+    }
     const date = String(data.get("planned_at") ?? "");
-    const payload = plan ? {
-      title: body,
-      place: String(data.get("place") ?? "").trim() || null,
-      planned_at: date ? new Date(date).toISOString() : null,
-    } : { body };
+    const payload = plan
+      ? {
+          title: body,
+          place: String(data.get("place") ?? "").trim() || null,
+          planned_at: date ? new Date(date).toISOString() : null,
+        }
+      : { body };
     const kind = plan ? "plans" : "messages";
     const content = JSON.stringify([kind, payload]);
     if (retry.current?.content !== content) retry.current = { content, key: crypto.randomUUID() };
@@ -135,54 +188,161 @@ export function Chat({ token, userId, chat, peerName, senderNames, blocked, busy
       retry.current = null;
       form.reset();
       setPlan(false);
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setSending(false); }
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
     <div className="message-chat">
       <div className="message-section-heading">
-        <button className="message-secondary" type="button" onClick={onBack}>Back</button>
-        <div><h2>{peerName}</h2>
-          {status.online && <small className={status.online.length ? "chat-online" : ""}>
-            {senderNames ? status.online.length + (status.online.length === 1 ? " other online" : " others online") : status.online.length ? "Online" : "Offline"}
-          </small>}
+        <div className="message-heading-left">
+          <button className="message-secondary" type="button" onClick={onBack}>
+            Back
+          </button>
+          <div className="chat-header-title">
+            <h2>{peerName}</h2>
+            {status.online && (
+              <small className={status.online.length ? "chat-online" : ""}>
+                {senderNames
+                  ? status.online.length + (status.online.length === 1 ? " other online" : " others online")
+                  : status.online.length
+                    ? "Online"
+                    : "Offline"}
+              </small>
+            )}
+          </div>
         </div>
-        {onBlock && <button className="message-secondary" type="button" disabled={busy || sending} onClick={onBlock}>{blocked ? "Unblock" : "Block"}</button>}
+        {onBlock && (
+          <button
+            className="message-secondary"
+            type="button"
+            disabled={busy || sending}
+            onClick={onBlock}
+          >
+            {blocked ? "Unblock" : "Block"}
+          </button>
+        )}
       </div>
-      <div className="message-history" ref={history} aria-label="Chat history" role="log"
+
+      <div
+        className="message-history"
+        ref={history}
+        aria-label="Chat history"
+        role="log"
         onScroll={(event) => {
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 55;
-        }}>
-        {canLoadOlder && <button type="button" className="message-secondary" disabled={loadingOlder} onClick={() => void loadOlder()}>Load earlier</button>}
-        {initialLoad && <p>Loading messages…</p>}
-        {!initialLoad && messages.length === 0 && <p>Start the conversation.</p>}
-        {messages.map((item) => item.kind === "JOIN" ?
-          <small className="group-event" key={item.id} data-incoming={item.sender_user_id === userId ? undefined : item.id}>
-            {sender(item.sender_user_id)} joined the group
-          </small> : <article key={item.id} data-incoming={item.sender_user_id === userId ? undefined : item.id} className={`message-bubble ${item.sender_user_id === userId ? "message-mine" : ""}`}>
-          {item.kind === "PLAN_CARD" ? <>
-            <small>Plan · {sender(item.sender_user_id)}</small>
-            <strong>{item.payload.title}</strong>
-            {item.payload.planned_at && <span>{new Date(item.payload.planned_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>}
-            {item.payload.place && <span>{item.payload.place}</span>}
-          </> : <><small>{sender(item.sender_user_id)}</small><span>{item.body}</span></>}
-          {item.sender_user_id === userId && <small className="message-receipt">{delivery(item.id)}</small>}
-        </article>)}
+        }}
+      >
+        {canLoadOlder && (
+          <button
+            type="button"
+            className="message-secondary"
+            disabled={loadingOlder}
+            onClick={() => void loadOlder()}
+          >
+            Load earlier
+          </button>
+        )}
+        {initialLoad && <p className="message-history-empty">Loading messages…</p>}
+        {!initialLoad && messages.length === 0 && (
+          <p className="message-history-empty">Start the conversation.</p>
+        )}
+        {messages.map((item) =>
+          item.kind === "JOIN" ? (
+            <small
+              className="group-event"
+              key={item.id}
+              data-incoming={item.sender_user_id === userId ? undefined : item.id}
+            >
+              {sender(item.sender_user_id)} joined the group
+            </small>
+          ) : (
+            <article
+              key={item.id}
+              data-incoming={item.sender_user_id === userId ? undefined : item.id}
+              className={`message-bubble ${item.sender_user_id === userId ? "message-mine" : ""} ${item.kind === "PLAN_CARD" ? "message-plan" : ""}`}
+            >
+              {item.kind === "PLAN_CARD" ? (
+                <>
+                  <small>Plan · {sender(item.sender_user_id)}</small>
+                  <strong>{item.payload.title}</strong>
+                  {item.payload.planned_at && (
+                    <span>
+                      {new Date(item.payload.planned_at).toLocaleString([], {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </span>
+                  )}
+                  {item.payload.place && <span>{item.payload.place}</span>}
+                </>
+              ) : (
+                <>
+                  <small>{sender(item.sender_user_id)}</small>
+                  <span>{item.body}</span>
+                </>
+              )}
+              {item.sender_user_id === userId && (
+                <small className="message-receipt">{delivery(item.id)}</small>
+              )}
+            </article>
+          ),
+        )}
       </div>
-      {error && <p role="alert" className="message-error">{error}</p>}
-      {blocked ? <p>You blocked this member.</p> : <>
-        <button type="button" className="message-secondary" disabled={sending} onClick={() => setPlan((value) => !value)}>{plan ? "Write a message" : "Make a plan"}</button>
-        <form className="message-composer" key={String(plan)} onSubmit={submit}>
-          {plan ? <>
-            <label>Plan title<input name="title" required maxLength={200} /></label>
-            <label>When <input type="datetime-local" name="planned_at" /></label>
-            <label>Where <input name="place" maxLength={200} /></label>
-          </> : <label>Message <textarea name="body" required maxLength={6000} rows={2} /></label>}
-          <button disabled={sending || busy}>{sending ? "Sending…" : plan ? "Share plan" : "Send"}</button>
-        </form>
-      </>}
+
+      {error && (
+        <p role="alert" className="message-error">
+          {error}
+        </p>
+      )}
+      {blocked ? (
+        <p className="message-empty">You blocked this member.</p>
+      ) : (
+        <div className="message-composer-wrap">
+          <div className="message-composer-toolbar">
+            <button
+              type="button"
+              className="message-secondary"
+              disabled={sending}
+              onClick={() => setPlan((value) => !value)}
+            >
+              {plan ? "Write a message" : "Make a plan"}
+            </button>
+          </div>
+          <form className="message-composer" key={String(plan)} onSubmit={submit}>
+            {plan ? (
+              <>
+                <label>
+                  Plan title
+                  <input name="title" required maxLength={200} placeholder="Meet at the entrance" />
+                </label>
+                <div className="message-composer-row">
+                  <label>
+                    When
+                    <input type="datetime-local" name="planned_at" />
+                  </label>
+                  <label>
+                    Where
+                    <input name="place" maxLength={200} placeholder="Optional place" />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <label>
+                Message
+                <textarea name="body" required maxLength={6000} rows={2} placeholder="Write a message…" />
+              </label>
+            )}
+            <button disabled={sending || busy}>
+              {sending ? "Sending…" : plan ? "Share plan" : "Send"}
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -35,6 +35,8 @@ from cryptography.x509.oid import NameOID
 from jwt.algorithms import ECAlgorithm
 from psycopg import sql
 from urllib.parse import urlsplit
+from websockets.sync.client import connect
+from websockets.exceptions import ConnectionClosed
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -294,6 +296,38 @@ def main(browser):
                 )
             host = sessions["host"]["access_token"]
             guests = [sessions[f"guest{i}"]["access_token"] for i in range(1, 10)]
+            # Exercise refresh against the real ASGI worker and the local JWKS issuer.
+            endpoint = (
+                origins["messaging"].replace("https://", "wss://")
+                + "/api/v1/messaging/live"
+            )
+            claims = jwt.decode(
+                host, key.public_key(), algorithms=["ES256"], audience="authenticated"
+            )
+            renewed = jwt.encode(
+                {**claims, "exp": claims["exp"] + 300},
+                key,
+                algorithm="ES256",
+                headers={"kid": "local-flow-check"},
+            )
+            with connect(
+                endpoint, origin=web_origin, ssl=client_ssl, open_timeout=5
+            ) as ws:
+                ws.send(json.dumps({"token": host}))
+                assert json.loads(ws.recv(timeout=5))["type"] == "ready"
+                ws.send(json.dumps({"type": "refresh", "token": renewed}))
+                assert json.loads(ws.recv(timeout=5))["type"] == "refreshed"
+                ws.send(json.dumps({"type": "refresh", "token": guests[0]}))
+                try:
+                    ws.recv(timeout=5)
+                except ConnectionClosed as exc:
+                    assert exc.rcvd and exc.rcvd.code == 4401
+                else:
+                    raise AssertionError("Socket allowed a change of user")
+            print(
+                "PASS WSS: signed token refresh and cross-account rejection.",
+                flush=True,
+            )
             data = {
                 "user_id": accounts["host"]["user_id"],
                 "title": "Seven Guest Party",

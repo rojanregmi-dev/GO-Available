@@ -24,7 +24,33 @@ const labels = {
   DECLINED: "Declined",
 };
 
-export function PartyInbox({ token, userId, initialPartyId }: { token: string; userId: string; initialPartyId?: string | null }) {
+const rolePillClass = {
+  HOST: "status-pill status-pill-brand",
+  ACCEPTED: "status-pill status-pill-brand",
+  WAITLISTED: "status-pill status-pill-amber",
+  PENDING: "status-pill",
+  DECLINED: "status-pill status-pill-danger",
+};
+
+function avatarText(label: string) {
+  return (
+    label
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("") || "GO"
+  );
+}
+
+export function PartyInbox({
+  token,
+  userId,
+  initialPartyId,
+}: {
+  token: string;
+  userId: string;
+  initialPartyId?: string | null;
+}) {
   const { threads, partyRevision, refresh, connected } = useContext(LiveInbox);
   const summaries = new Map(threads.map((item) => [item.listing_id, item]));
   const [authors, setAuthors] = useState<Record<string, string>>({});
@@ -226,81 +252,157 @@ export function PartyInbox({ token, userId, initialPartyId }: { token: string; u
       ) : selection && selection.role !== "HOST" ? (
         <>
           <div className="message-section-heading">
-            <button type="button" className="message-secondary" onClick={() => setSelection(null)}>Back</button>
-            <h2>{selection.title}</h2>
+            <div className="message-heading-left">
+              <button type="button" className="message-secondary" onClick={() => setSelection(null)}>
+                Back
+              </button>
+              <h2>{selection.title}</h2>
+            </div>
+            <span className={rolePillClass[selection.role]}>{labels[selection.role]}</span>
           </div>
-          <p role="status">{!selection.active && !selection.chat_open ? "This activity is closed." : {
-            PENDING: "Your request is pending. The chat opens when the host accepts you.",
-            WAITLISTED: "You’re on the waitlist. The host chooses a guest when a spot opens.",
-            ACCEPTED: "You’re accepted. Open your party chat.",
-            DECLINED: "The host declined this request.",
-          }[selection.role]}</p>
-          {selection.chat_open && <button type="button" disabled={busy} onClick={() => void run(() => openChat(selection))}>Open party chat</button>}
-          {selection.request_id && selection.role !== "DECLINED" && <button type="button" className="message-secondary" disabled={busy} onClick={() => void run(async () => {
-            await leaveParty(token, selection.id, selection.request_id!);
-            setSelection(null);
-            setParties(await listParties(token));
-            refresh();
-          })}>{selection.role === "ACCEPTED" ? "Leave party" : "Cancel request"}</button>}
+          <div className="party-guest-status">
+            <p role="status">
+              {!selection.active && !selection.chat_open
+                ? "This activity is closed."
+                : {
+                    PENDING: "Your request is pending. The chat opens when the host accepts you.",
+                    WAITLISTED: "You’re on the waitlist. The host chooses a guest when a spot opens.",
+                    ACCEPTED: "You’re accepted. Open your party chat.",
+                    DECLINED: "The host declined this request.",
+                  }[selection.role]}
+            </p>
+            <div className="message-actions">
+              {selection.chat_open && (
+                <button type="button" disabled={busy} onClick={() => void run(() => openChat(selection))}>
+                  Open party chat
+                </button>
+              )}
+              {selection.request_id && selection.role !== "DECLINED" && (
+                <button
+                  type="button"
+                  className="message-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await leaveParty(token, selection.id, selection.request_id!);
+                      setSelection(null);
+                      setParties(await listParties(token));
+                      refresh();
+                    })
+                  }
+                >
+                  {selection.role === "ACCEPTED" ? "Leave party" : "Cancel request"}
+                </button>
+              )}
+            </div>
+          </div>
         </>
       ) : selection ? (
         <>
           <div className="message-section-heading">
-            <button className="message-secondary" type="button" onClick={() => setSelection(null)}>
-              Back
-            </button>
-            <h2>{selection.title}</h2>
-            <span>{selection.spots_left} guest spots left</span>
+            <div className="message-heading-left">
+              <button className="message-secondary" type="button" onClick={() => setSelection(null)}>
+                Back
+              </button>
+              <h2>{selection.title}</h2>
+            </div>
+            <span className="status-pill status-pill-brand">
+              {selection.spots_left} guest spots left
+            </span>
           </div>
-          <h2>Join requests</h2>
-          {!selection.active && <p role="status">This activity is closed to new guests.</p>}
+
+          <div className="message-actions">
+            {selection.chat_open && (
+              <button type="button" disabled={busy} onClick={() => void run(() => openChat(selection))}>
+                Open party chat
+              </button>
+            )}
+            {selection.active && (
+              <button
+                className="message-danger"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    if (
+                      !window.confirm(
+                        "Close this post to new requests? Accepted guests keep their chat history.",
+                      )
+                    )
+                      return;
+                    await closeDiscoveryListing(token, selection.id);
+                    setSelection({ ...selection, active: false });
+                    refresh();
+                  })
+                }
+              >
+                Close post
+              </button>
+            )}
+          </div>
+
+          <div className="message-section-heading">
+            <h2>Join requests</h2>
+          </div>
+          {!selection.active && (
+            <p role="status" className="message-status-banner">
+              This activity is closed to new guests.
+            </p>
+          )}
           {selection.active && requests.some((r) => r.status === "WAITLISTED") && (
-            <p>
+            <p className="message-status-banner">
               {selection.spots_left
                 ? "Choose any waiting guest to fill a spot."
                 : "Full · You can approve a guest when a spot opens."}
             </p>
           )}
-          {requests.length === 0 && <p>No join requests yet.</p>}
-          {requests.map((join) => (
-            <div className="message-person" key={join.id}>
-              <span>
-                {names[join.user_id] || "Guest"}{" "}
-                {join.status === "WAITLISTED" && <small> · Waitlisted</small>}
-              </span>
-              {join.status === "PENDING" || join.status === "WAITLISTED" ? (
-                <div className="message-actions">
-                  <button
-                    type="button"
-                    disabled={busy || !selection.active || selection.spots_left === 0}
-                    onClick={() => void run(() => decide(selection, join, true))}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void run(() => decide(selection, join, false))}
-                  >
-                    Decline
-                  </button>
-                </div>
-              ) : (
-                <small>{labels[join.status]}</small>
-              )}
+          {requests.length === 0 ? (
+            <p className="message-empty">No join requests yet.</p>
+          ) : (
+            <div className="message-list">
+              {requests.map((join) => {
+                const guestName = names[join.user_id] || "Guest";
+                return (
+                  <div className="message-person" key={join.id}>
+                    <div className="message-person-main">
+                      <div className="message-avatar" aria-hidden="true">
+                        {avatarText(guestName)}
+                      </div>
+                      <div className="message-person-meta">
+                        <span className="message-person-name">
+                          {guestName}
+                          {join.status === "WAITLISTED" && (
+                            <span className="status-pill status-pill-amber">Waitlisted</span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                    {join.status === "PENDING" || join.status === "WAITLISTED" ? (
+                      <div className="message-actions">
+                        <button
+                          type="button"
+                          disabled={busy || !selection.active || selection.spots_left === 0}
+                          onClick={() => void run(() => decide(selection, join, true))}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="message-secondary"
+                          disabled={busy}
+                          onClick={() => void run(() => decide(selection, join, false))}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    ) : (
+                      <span className={rolePillClass[join.status]}>{labels[join.status]}</span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          ))}
-          {selection.chat_open && (
-            <button type="button" disabled={busy} onClick={() => void run(() => openChat(selection))}>
-              Open party chat
-            </button>
           )}
-          {selection.active && <button className="message-secondary" type="button" disabled={busy} onClick={() => void run(async () => {
-            if (!window.confirm("Close this post to new requests? Accepted guests keep their chat history.")) return;
-            await closeDiscoveryListing(token, selection.id);
-            setSelection({ ...selection, active: false });
-            refresh();
-          })}>Close post</button>}
         </>
       ) : (
         <>
@@ -315,73 +417,101 @@ export function PartyInbox({ token, userId, initialPartyId }: { token: string; u
               Refresh
             </button>
           </div>
-          {loading && parties.length === 0 && <p>Loading parties…</p>}
-          {!loading && parties.length === 0 && <p>Post an activity or request to join one in Discover.</p>}
-          {[...parties]
-            .sort((a, b) =>
-              (summaries.get(b.id)?.last_message?.created_at || "").localeCompare(
-                summaries.get(a.id)?.last_message?.created_at || "",
-              ),
-            )
-            .map((party) => {
-              const summary = party.chat_open ? summaries.get(party.id) : undefined;
-              const last = summary?.last_message;
-              return (
-                <div className="message-person" key={party.id}>
-                  <div className="chat-preview">
-                    <strong>
-                      {party.title} {!!summary?.unread && <b className="chat-count">{summary.unread}</b>}
-                    </strong>
-                    {last && <span>{preview(last, userId, authors[last.sender_user_id] || "Guest")}</span>}
-                    <small>
-                      {labels[party.role]} · {party.place}
-                    </small>
-                  </div>
-                  <div className="message-actions">
-                    {party.role !== "HOST" && !party.chat_open && <button type="button" className="message-secondary" onClick={() => setSelection(party)}>View request</button>}
-                    {party.request_id && party.role !== "DECLINED" && (
-                      <button
-                        type="button"
-                        className="message-secondary"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            if (
-                              party.role === "ACCEPTED" &&
-                              !window.confirm("Leave this activity and lose access to its chat?")
-                            )
-                              return;
-                            await leaveParty(token, party.id, party.request_id!);
-                            setParties(await listParties(token));
-                            refresh();
-                          })
-                        }
+          {loading && parties.length === 0 && <p className="message-empty">Loading parties…</p>}
+          {!loading && parties.length === 0 && (
+            <p className="message-empty">Post an activity or request to join one in Discover.</p>
+          )}
+          <div className="message-list">
+            {[...parties]
+              .sort((a, b) =>
+                (summaries.get(b.id)?.last_message?.created_at || "").localeCompare(
+                  summaries.get(a.id)?.last_message?.created_at || "",
+                ),
+              )
+              .map((party) => {
+                const summary = party.chat_open ? summaries.get(party.id) : undefined;
+                const last = summary?.last_message;
+                return (
+                  <div className="message-person" key={party.id}>
+                    <div className="message-person-main">
+                      <div
+                        className="message-avatar"
+                        data-tone={party.role === "WAITLISTED" ? "amber" : undefined}
+                        aria-hidden="true"
                       >
-                        {party.role === "ACCEPTED"
-                          ? "Leave party"
-                          : party.role === "WAITLISTED"
-                            ? "Leave waitlist"
-                            : "Cancel request"}
-                      </button>
-                    )}
-                    {party.role === "HOST" && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void run(() => openRequests(party))}
-                      >
-                        Requests
-                      </button>
-                    )}
-                    {party.chat_open && (
-                      <button type="button" disabled={busy} onClick={() => void run(() => openChat(party))}>
-                        Open party chat
-                      </button>
-                    )}
+                        {avatarText(party.title)}
+                      </div>
+                      <div className="chat-preview-copy">
+                        <span className="chat-preview-title">
+                          {party.title}
+                          {!!summary?.unread && <b className="chat-count">{summary.unread}</b>}
+                        </span>
+                        {last && (
+                          <span className="chat-preview-snippet">
+                            {preview(last, userId, authors[last.sender_user_id] || "Guest")}
+                          </span>
+                        )}
+                        <small>
+                          <span className={rolePillClass[party.role]}>{labels[party.role]}</span>{" "}
+                          · {party.place}
+                        </small>
+                      </div>
+                    </div>
+                    <div className="message-actions">
+                      {party.role !== "HOST" && !party.chat_open && (
+                        <button
+                          type="button"
+                          className="message-secondary"
+                          onClick={() => setSelection(party)}
+                        >
+                          View request
+                        </button>
+                      )}
+                      {party.request_id && party.role !== "DECLINED" && (
+                        <button
+                          type="button"
+                          className="message-secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              if (
+                                party.role === "ACCEPTED" &&
+                                !window.confirm("Leave this activity and lose access to its chat?")
+                              )
+                                return;
+                              await leaveParty(token, party.id, party.request_id!);
+                              setParties(await listParties(token));
+                              refresh();
+                            })
+                          }
+                        >
+                          {party.role === "ACCEPTED"
+                            ? "Leave party"
+                            : party.role === "WAITLISTED"
+                              ? "Leave waitlist"
+                              : "Cancel request"}
+                        </button>
+                      )}
+                      {party.role === "HOST" && (
+                        <button
+                          type="button"
+                          className={party.chat_open ? "message-secondary" : undefined}
+                          disabled={busy}
+                          onClick={() => void run(() => openRequests(party))}
+                        >
+                          Requests
+                        </button>
+                      )}
+                      {party.chat_open && (
+                        <button type="button" disabled={busy} onClick={() => void run(() => openChat(party))}>
+                          Open party chat
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+          </div>
         </>
       )}
     </section>

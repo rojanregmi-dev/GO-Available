@@ -11,3 +11,5 @@ channels>=4.2,<5
 redis>=5,<7
 uvicorn>=0.34,<1
 websockets>=14,<16
+urllib3>=2.5,<3
+psycopg-pool>=3.2,<4

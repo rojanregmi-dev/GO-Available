@@ -1,30 +1,105 @@
 # GO Available
 
-<img align="right" src="frontend/public/go-available-activities.jpg" width="216" alt="Friends playing basketball, gardening, and exploring an outdoor market">
+<img align="right" src="frontend/public/go-available-activities.jpg" width="224" alt="Friends playing basketball, gardening, and exploring an outdoor market">
 
 **Find people and plans that fit your free time.**
 
-Have an hour between classes? Browse a pickup game, meet someone for coffee, or post a plan of your own. Choose when and where to meet, set a guest limit, and approve requests as they come in.
+GO Available is a social coordination platform for real-time local plans. Browse a pickup game, grab coffee, post an open activity, approve guests from a waitlist, and coordinate in one shared chat where the time and place stay pinned.
 
-Once you accept the first guest, everyone on the approved list shares one chat. The time and place stay pinned, so the next person to join can catch up without asking the group to repeat the details.
+Built as a clean multi-service system: a **React + TypeScript** web client backed by **four Django REST Framework microservices**, **Supabase Auth**, **four isolated PostgreSQL databases**, and **Redis**.
 
-[Try the demo](#try-the-demo) · [Run the full app](#run-the-full-app) · [Architecture](#architecture) · [Checks](#checks)
+[How it works](#how-it-works) · [Architecture](#architecture) · [Status](#status) · [Quick start](#try-the-demo) · [Full app](#run-the-full-app) · [Checks](#checks)
 
 <br clear="right">
 
-## From an open spot to a group chat
+## How it works
 
-1. **Host a game.** Choose **Post → Activity**, enter *Pickup basketball* at *Rec Center*, pick **Now**, and leave one guest spot. Allow location access or enter coordinates under **Set location manually**. Posting opens the game's requests. You can return from your profile or **Messages → Parties → Requests**.
+1. **Host a game.** Choose **Post → Activity**, enter *Pickup basketball* at *Rec Center*, pick **Now**, and leave one guest spot. Allow location access or enter coordinates under **Set location manually**. Posting opens the game's requests. Return anytime from your profile or **Messages → Parties → Requests**.
 2. **Find a game.** A second person opens **Home**, selects **Activities**, searches for *basketball*, and chooses **Request to join**. The app opens the request status in **Messages → Parties**.
 3. **Choose the guest.** The host accepts the request. If the guest is viewing that request, the shared chat opens automatically. If they are elsewhere, the chat is available in **Messages → Parties**.
-4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. The inbox shows the latest message and an unread count. Open the chat to see how many others are online and whether your message was delivered or read.
-5. **Fill a cancellation.** A third person chooses **Join waitlist** on the full game. When the guest leaves, they lose chat access and the host can accept a replacement into the same chat. **Close post** stops new requests and approvals while preserving chat for current members.
+4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. The inbox shows the latest message and an unread count. Open the chat to see who is online and whether your message was delivered or read.
+5. **Fill a cancellation.** A third person chooses **Join waitlist** on the full game. When a guest leaves, they lose chat access and the host can accept a replacement into the same chat. **Close post** stops new requests and approvals while preserving chat for current members.
 
 For a one-on-one conversation, search for a username in **Messages** and send a friend request. Once the other person accepts, either friend can open the chat.
 
-> **Current web build**
->
-> Home filters by time, category and text. Signed-in users see their own posts on Profile and other people's posts on Home. Home refreshes on focus and every 30 seconds while open. The web feed does not filter by distance. The map is illustrative. Communities and Notifications are navigation previews.
+## Architecture
+
+The web client talks to four Django REST Framework services through a single-origin proxy. Each service owns its own PostgreSQL database with **no cross-database foreign keys or shared tables**. Services exchange stable Account `user_id` UUIDs over HTTP, so changing a username preserves friendships, posts, and chat history.
+
+```mermaid
+flowchart LR
+  Web["Web App (React + TS)"]
+  Auth["Supabase Auth (JWT / JWKS)"]
+  GW["Proxy / API Gateway"]
+  Account["Account Service :8010"]
+  Discovery["Discovery Service :8011"]
+  Messaging["Messaging Service :8012 (ASGI + WS)"]
+  Social["Social Service :8013"]
+  DB1[("Account Postgres")]
+  DB2[("Discovery Postgres")]
+  DB3[("Messaging Postgres")]
+  DB4[("Social Postgres")]
+  Redis[("Redis (limits, pub/sub, presence)")]
+
+  Web -->|Sign in| Auth
+  Web -->|HTTPS + WebSocket| GW
+  GW --> Account
+  GW --> Discovery
+  GW --> Messaging
+  GW --> Social
+
+  Account --> DB1
+  Discovery --> DB2
+  Messaging --> DB3
+  Social --> DB4
+
+  Discovery --> Redis
+  Messaging --> Redis
+  Account --> Redis
+  Social --> Redis
+  Account -.->|Verify JWT| Auth
+  Discovery -.->|Verify JWT| Auth
+```
+
+| Component | Port | Responsibility | Guide |
+| --- | ---: | --- | --- |
+| [Web](frontend/src) | 5173 | Sign-in, feed, map preview, posting, profiles, and live chat | [API clients](frontend/src/lib) |
+| [Account](services/account) | 8010 | Verify Supabase tokens, own stable `user_id` / `user_number`, resolve public profiles | [Runtime](docs/ACCOUNT_SERVICE_RUNTIME.md) |
+| [Discovery](services/discovery) | 8011 | Store listings, filter the feed, handle geo queries, guest approvals, and waitlists | [Feed API](docs/DISCOVERY_SERVICE_RUNTIME.md) |
+| [Messaging](services/messaging) | 8012 | Store messages, plan cards, and receipts; serve WebSocket live chat via Uvicorn | [Chat API](docs/SOCIAL_AND_MESSAGING.md) |
+| [Social](services/social) | 8013 | Manage friendships, two-way blocks, and direct messaging permissions | [Relationship API](docs/SOCIAL_AND_MESSAGING.md#service-dependencies) |
+
+### Key engineering decisions
+
+- **Strict service ownership:** No service reads or writes another service's database. Identity uses immutable UUIDs (`user_id`), not mutable handles.
+- **Safe retries:** Listing creation (`Idempotency-Key`) and chat sends (`client_message_id`) are idempotent with conflict detection (`409`).
+- **Concurrency-safe capacity:** Approving a party request locks the listing row (`select_for_update`), preventing overbooking under simultaneous requests. Durable `Admission` IDs ensure join announcements replay once.
+- **Honest message delivery:** PostgreSQL is the source of truth; Redis transports only event IDs and ephemeral tab presence (never chat bodies or rosters). Delivery and read receipts are explicitly acknowledged by recipient devices — never inferred from online presence.
+- **Graceful fallback:** Messaging commits to PostgreSQL, then publishes IDs via Redis to recipients' WebSocket workers. The web app [reconnects and fetches missed messages](frontend/src/hooks/useLiveInbox.ts) if a notification is lost. [Delivery and read receipts](docs/SOCIAL_AND_MESSAGING.md#live-updates-and-recovery) work over HTTP polling if live updates fail and the [rate-limit store](docs/HOSTED_PARTY_CHAT.md#service-limits-and-failures) is available.
+- **Centralized access control:** [Messaging](services/messaging/api/conversations/service.py) asks [Social](services/social/api/services/relationships.py) about friendship and blocks for direct chats. For a party, it checks [Discovery's approved guest list](services/discovery/api/views/parties.py). The [party API guide](docs/HOSTED_PARTY_CHAT.md) covers the request sequence and staging checks.
+
+<details>
+<summary><strong>Follow a post through the code</strong></summary>
+
+1. [PostPage](frontend/src/pages/PostPage.tsx) collects the activity details. The [Discovery client](frontend/src/lib/discovery.ts) sends `POST /api/v1/discovery/listings`.
+2. The [listing view](services/discovery/api/views/listings.py) checks the signed-in user with Account. The [service](services/discovery/api/services/listings.py) runs [validation](services/discovery/api/validation.py) and saves the listing. Retrying the same submission with its original `Idempotency-Key` returns the saved listing.
+3. Another browser requests `GET /api/v1/discovery/feed`. Discovery keeps full activities visible for waitlisting, filters out closed or expired listings, and [formats the response](services/discovery/api/serializers.py).
+4. [DiscoverPage](frontend/src/pages/DiscoverPage.tsx) stores the results in React state and renders a [card](frontend/src/components/DiscoveryCard.tsx) for each match.
+
+</details>
+
+## Status
+
+| Area | State | Details |
+| --- | --- | --- |
+| Auth & identity | Working locally & in CI | Supabase ES256 JWT verification via JWKS, stable `user_id` + PostgreSQL `user_number` sequence |
+| Discovery & waitlists | Working locally & in CI | Time/category/search filtering, nearby geo API, idempotent posts, host approvals, waitlists, closure |
+| Social & 1:1 DMs | Working locally & in CI | Friend requests, bidirectional blocks, direct chat, plan cards, server-key permission checks |
+| Party chat & live inbox | Working locally & in CI | Shared group chat, admission replay, WebSocket updates, delivery/read receipts, HTTP polling fallback |
+| Web UI | Redesigned | Directory-style desktop & mobile layout, horizontal listing cards, structured post/profile/chat views |
+| Web distance filter & map | Not yet wired | Home refreshes on focus and every 30s without viewer coordinates; map view is illustrative |
+| Communities & Notifications | Preview | Navigation placeholders |
+| Hosted staging, iOS, push, Sentry, load tests | Planned | Documented in [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) and [Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) |
 
 ## Try the demo
 
@@ -67,7 +142,7 @@ Open the [local Discover preview](http://127.0.0.1:5173/?preview=discover). Choo
 
 ## Run the full app
 
-For sign-in, posting, approvals, and chat, stop the preview servers and keep the dependencies installed above. Use PostgreSQL 16, Redis 7 for live updates, and a Supabase project with email links or Google sign-in enabled.
+For sign-in, posting, approvals, and chat, stop the preview servers and keep the dependencies installed above. Use PostgreSQL 16, Redis 7 for rate limits and live updates, and a Supabase project with email links or Google sign-in enabled.
 
 <details>
 <summary><strong>Configure local databases and credentials</strong></summary>
@@ -94,8 +169,8 @@ cp -n frontend/.env.example frontend/.env.local
 | File | What to set |
 | --- | --- |
 | Each service’s `.env` | Set `DATABASE_URL` to the corresponding PostgreSQL database, such as `postgresql:///goa_discovery`. Discovery’s example defaults to SQLite. Account requires PostgreSQL for its user number sequence. |
-| Account and Discovery | Set `SUPABASE_URL` to the same project origin. Replace the sample `DJANGO_SECRET_KEY` in each service with a unique local value. |
-| Discovery and Messaging | Set the same `REDIS_URL=redis://127.0.0.1:6379/0` in both services. Set Messaging’s `WS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173` for local development. |
+| All four services | Set `SUPABASE_URL` to the same project origin. Replace the sample `DJANGO_SECRET_KEY` in each service with a unique local value. |
+| All four services | Set `REDIS_URL=redis://127.0.0.1:6379/0` for shared limits. Discovery and Messaging also use this server for live events. Set Messaging’s `WS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173` for local development. |
 | Social and Messaging | Generate one random value with `openssl rand -hex 32` and set it as `SOCIAL_MESSAGING_KEY` in both services. Keep this key on the servers. |
 | `frontend/.env.local` | Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Leave the API URL overrides blank to use the [local proxies](frontend/vite.config.ts). |
 
@@ -126,39 +201,13 @@ redis-server --bind 127.0.0.1 --port 6379
 npm --prefix frontend run dev
 ```
 
-Open [GO Available](http://127.0.0.1:5173/) in separate browser profiles. Use two accounts for the [pickup game walkthrough](#from-an-open-spot-to-a-group-chat) and a third for the waitlist. Each backend exposes `/api/v1/health` for process health and `/api/v1/ready` for database connectivity.
-
-</details>
-
-## Architecture
-
-The React and TypeScript client calls four Django REST Framework services. Each service owns its PostgreSQL database. They exchange stable Account `user_id` values over HTTP, so changing a username preserves friendships, posts, and chat history.
-
-| Component | Port | Responsibility | Guide |
-| --- | ---: | --- | --- |
-| [Web](frontend/src) | 5173 | Sign-in, feed, profiles, and chat | [API clients](frontend/src/lib) |
-| [Account](services/account) | 8010 | Verify Supabase tokens and resolve public profiles | [Runtime](docs/ACCOUNT_SERVICE_RUNTIME.md) |
-| [Discovery](services/discovery) | 8011 | Store listings, filter the feed, and manage guest approvals | [Feed API](docs/DISCOVERY_SERVICE_RUNTIME.md) |
-| [Messaging](services/messaging) | 8012 | Store messages, plans and receipts, serve live chat | [Chat API](docs/SOCIAL_AND_MESSAGING.md) |
-| [Social](services/social) | 8013 | Manage friendships, blocks, and direct messaging permissions | [Relationship API](docs/SOCIAL_AND_MESSAGING.md#service-dependencies) |
-
-**How do messages arrive?** Messaging saves each message in PostgreSQL. Redis then alerts the WebSocket workers serving the recipients. The web app [reconnects and fetches missed messages](frontend/src/hooks/useLiveInbox.ts) even if a live notification was lost. [Delivery and read receipts](docs/SOCIAL_AND_MESSAGING.md#live-updates-and-recovery) work with HTTP polling when Redis is unavailable.
-
-**Who can open a chat?** [Messaging](services/messaging/api/conversations/service.py) asks [Social](services/social/api/services/relationships.py) about friendship and blocks for direct chats. For a party, it checks [Discovery’s approved guest list](services/discovery/api/views/parties.py). The [party API guide](docs/HOSTED_PARTY_CHAT.md) covers the request sequence and staging checks.
-
-<details>
-<summary><strong>Follow a post through the code</strong></summary>
-
-1. [PostPage](frontend/src/pages/PostPage.tsx) collects the activity details. The [Discovery client](frontend/src/lib/discovery.ts) sends `POST /api/v1/discovery/listings`.
-2. The [listing view](services/discovery/api/views/listings.py) checks the signed-in user with Account. The [service](services/discovery/api/services/listings.py) runs [validation](services/discovery/api/validation.py) and saves the listing. Retrying the same submission with its original `Idempotency-Key` returns the saved listing.
-3. Another browser requests `GET /api/v1/discovery/feed`. Discovery keeps full activities visible for waitlisting, filters out closed or expired listings and [formats the response](services/discovery/api/serializers.py).
-4. [DiscoverPage](frontend/src/pages/DiscoverPage.tsx) stores the results in React state and renders a [card](frontend/src/components/DiscoveryCard.tsx) for each match.
+Open [GO Available](http://127.0.0.1:5173/) in separate browser profiles. Use two accounts for the [pickup game walkthrough](#how-it-works) and a third for the waitlist. Each backend exposes `/api/v1/health` for process health and `/api/v1/ready` for database and rate-limit store connectivity.
 
 </details>
 
 ## Checks
 
-With GNU Make and PostgreSQL running locally, use `make check` from the repository root. No hosted account is required. To include the Redis integration test, run `GOA_TEST_REDIS_URL=redis://127.0.0.1:6379/0 make check`. CI supplies a temporary Redis instance.
+With PostgreSQL and Redis running locally, use `make check` from the repository root. No hosted account is required. Checks use an isolated rate-limit namespace and default to `redis://127.0.0.1:6379/0`. Set `GOA_TEST_REDIS_URL` to use another test instance.
 
 | Command | Scope |
 | --- | --- |
@@ -174,4 +223,6 @@ Backend checks ignore service `.env` files. The default connection is `postgresq
 
 [GitHub Actions](.github/workflows/ci.yml) runs the checks for pull requests targeting `main` and pushes to `main`. Each backend job also applies migrations, builds its container, and checks both health endpoints.
 
-[Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) · [Roadmap](docs/GO_A_4_MONTH_PRODUCTION_ROADMAP.md) · [Development log](PROGRESS.md)
+---
+
+[Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) · [Hosting & staging checks](docs/HOSTED_PARTY_CHAT.md) · [Roadmap](docs/GO_A_4_MONTH_PRODUCTION_ROADMAP.md) · [Development log](PROGRESS.md)

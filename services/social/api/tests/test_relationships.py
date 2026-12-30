@@ -1,9 +1,8 @@
-import io
-import json
 from unittest.mock import patch
-from urllib.error import HTTPError, URLError
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from goa_runtime.identity import Principal
+from goa_runtime.http import circuit
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -18,25 +17,34 @@ ALICE, BOB, CAROL = (UUID(int=i) for i in range(1, 4))
 @override_settings(ACCOUNT_SERVICE_URL=ACCOUNT, SOCIAL_MESSAGING_KEY="test-key")
 class RelationshipTests(TestCase):
     def setUp(self):
+        subjects = {}
+        circuit.cache_clear()
+        self.enterContext(
+            patch(
+                "goa_runtime.identity.verify",
+                side_effect=lambda token: Principal(
+                    subjects.setdefault(token, uuid4()), 4102444800
+                ),
+            )
+        )
         self.alice = APIClient(HTTP_AUTHORIZATION="Bearer alice")
         self.bob = APIClient(HTTP_AUTHORIZATION="Bearer bob")
         self.carol = APIClient(HTTP_AUTHORIZATION="Bearer carol")
-        opener = self.enterContext(patch("api.dependencies.build_opener"))
-        self.account = opener.return_value.open
+        self.account = self.enterContext(patch("goa_runtime.http.read"))
         self.account.side_effect = self.account_response
 
-    def account_response(self, request, *, timeout):
+    def account_response(self, origin, path, headers, limit):
         users = {"Bearer alice": ALICE, "Bearer bob": BOB, "Bearer carol": CAROL}
-        user = users[request.get_header("Authorization")]
-        if request.full_url == f"{ACCOUNT}/api/v1/account/me":
+        user = users[headers["Authorization"]]
+        if origin + path == f"{ACCOUNT}/api/v1/account/me":
             data = {"user_id": str(user)}
         else:
             peer = ALICE if user == BOB else BOB
             self.assertEqual(
-                request.full_url, f"{ACCOUNT}/api/v1/account/people?user_id={peer}"
+                origin + path, f"{ACCOUNT}/api/v1/account/people?user_id={peer}"
             )
             data = [{"user_id": str(peer)}]
-        return io.BytesIO(json.dumps(data).encode())
+        return 200, data
 
     def invite(self):
         response = self.alice.post(REQUESTS, {"peer_user_id": BOB}, format="json")
@@ -127,7 +135,7 @@ class RelationshipTests(TestCase):
         self.account.assert_not_called()
 
     def test_unavailable_account_service_does_not_create_relationship(self):
-        self.account.side_effect = URLError("unavailable")
+        self.account.side_effect = OSError("unavailable")
         result = self.alice.post(REQUESTS, {"peer_user_id": BOB}, format="json")
         self.assertEqual(result.status_code, 503)
         self.assertEqual(result["Retry-After"], "5")
@@ -135,9 +143,16 @@ class RelationshipTests(TestCase):
 
     def test_missing_peer_does_not_create_relationship(self):
         self.account.side_effect = [
-            io.BytesIO(json.dumps({"user_id": str(ALICE)}).encode()),
-            HTTPError(ACCOUNT, 404, "Missing", {}, None),
+            (200, {"user_id": str(ALICE)}),
+            (404, None),
         ]
         result = self.alice.post(REQUESTS, {"peer_user_id": BOB}, format="json")
         self.assertEqual(result.status_code, 404)
         self.assertFalse(Relationship.objects.exists())
+
+    @override_settings(USER_WRITE_PER_MINUTE=1)
+    def test_write_budget_is_shared_across_routes_and_isolated_by_user(self):
+        self.invite()
+        blocked = self.alice.put(f"{BASE}/blocks/{BOB}")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(self.bob.put(f"{BASE}/blocks/{ALICE}").status_code, 204)

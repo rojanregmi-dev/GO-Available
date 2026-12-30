@@ -2,7 +2,7 @@ import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { catchUp, fetchInbox, messagingApiBase, type Message, type ThreadSummary } from "../lib/messaging";
 
 type Event = {
-  type: "message" | "receipt" | "party" | "ready" | "pong";
+  type: "message" | "receipt" | "party" | "ready" | "pong" | "refreshed";
   conversation_id?: string;
   message?: Message;
 };
@@ -36,14 +36,24 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
   }, []);
   const trigger = useRef(() => {});
   const refresh = useCallback(() => trigger.current(), []);
+  const currentToken = useRef(token);
+  const socketRef = useRef<WebSocket | null>(null);
+  const authenticated = Boolean(token);
+  useEffect(() => {
+    currentToken.current = token;
+    const ws = socketRef.current;
+    if (token && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "refresh", token }));
+      refresh();
+    }
+  }, [token, refresh]);
 
   useEffect(() => {
-    if (!token || !userId) {
+    if (!authenticated || !userId) {
       setThreads([]);
       setConnected(false);
       return;
     }
-    const auth = token;
     const controller = new AbortController();
     const { signal } = controller;
     let socket: WebSocket | undefined;
@@ -64,6 +74,8 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
       timer = window.setTimeout(sync, delay);
     }
     async function sync() {
+      const auth = currentToken.current;
+      if (!auth || signal.aborted) return;
       syncing = true;
       try {
         const data = await fetchInbox(auth, signal);
@@ -88,11 +100,12 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(url);
       socket = ws;
+      socketRef.current = ws;
       let lastReply = Date.now();
       ws.onopen = () => {
         if (signal.aborted) return ws.close();
         // Keep credentials out of proxy access logs.
-        ws.send(JSON.stringify({ token: auth }));
+        ws.send(JSON.stringify({ token: currentToken.current }));
         heartbeat = window.setInterval(() => {
           if (Date.now() - lastReply > 45000) ws.close();
           else if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
@@ -102,7 +115,7 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
         if (signal.aborted) return;
         const event = JSON.parse(data) as Event;
         lastReply = Date.now();
-        if (event.type === "pong") return;
+        if (event.type === "pong" || event.type === "refreshed") return;
         if (event.type === "ready") {
           live = true;
           setConnected(true);
@@ -142,8 +155,9 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
       window.clearTimeout(timer);
       window.clearTimeout(retry);
       window.clearInterval(heartbeat);
+      socketRef.current = null;
       socket?.close();
     };
-  }, [token, userId]);
+  }, [authenticated, userId]);
   return { connected, threads, partyRevision, refresh, listen };
 }

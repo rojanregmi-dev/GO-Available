@@ -11,9 +11,15 @@ import { BottomNavigation, type Tab } from "./BottomNavigation";
 import "./dashboard.css";
 import { LiveInbox, useLiveInbox } from "../hooks/useLiveInbox";
 
-const sectionTitles: Record<"communities" | "notifications", string> = {
-  communities: "Communities",
-  notifications: "Notifications",
+const sectionCopy: Record<"communities" | "notifications", { title: string; body: string }> = {
+  communities: {
+    title: "Communities",
+    body: "Interest groups and recurring local crews are coming soon. In the meantime, browse nearby plans on Home.",
+  },
+  notifications: {
+    title: "Notifications",
+    body: "Updates for join requests, approvals, and messages will gather here. You can check active threads in Messages.",
+  },
 };
 
 export function Dashboard({ session }: { session: Session | null }) {
@@ -47,7 +53,10 @@ export function Dashboard({ session }: { session: Session | null }) {
   const live = useLiveInbox(token, account?.user_id);
   const preview = previewIdentity();
   const profileUserId = account?.user_id ?? preview.userId;
-  const displayName = account?.display_name || (typeof user?.user_metadata.display_name === "string" ? user.user_metadata.display_name : "") || "You";
+  const displayName =
+    account?.display_name ||
+    (typeof user?.user_metadata.display_name === "string" ? user.user_metadata.display_name : "") ||
+    "You";
 
   function showParty(id: string) {
     setPartyTarget(id);
@@ -57,71 +66,147 @@ export function Dashboard({ session }: { session: Session | null }) {
 
   return (
     <LiveInbox.Provider value={live}>
-    <div className="dashboard">
-      <header className="dashboard-header">
-        <button className="dashboard-wordmark" type="button" aria-label="GO Available home" onClick={() => setTab("go")}>
-          <span aria-hidden="true">G<span className="dashboard-brand-switch" /></span>
-          <small>AVAILABLE</small>
-        </button>
-        <div className="dashboard-header-actions">
-          {user ? (
-            <button type="button" className="dashboard-auth" onClick={async () => {
-              const signedOut = await logOut();
-              setSignOutError(!signedOut);
-            }}>Log out</button>
-          ) : (
-            <button type="button" className="dashboard-auth" onClick={logIn}>Log in</button>
+      <div className="dashboard">
+        <header className="dashboard-header">
+          <div className="dashboard-header-inner">
+            <button
+              className="dashboard-wordmark"
+              type="button"
+              aria-label="GO Available home"
+              onClick={() => {
+                setPartyTarget(null);
+                setTab("go");
+              }}
+            >
+              <span className="dashboard-wordmark-top" aria-hidden="true">
+                G<span className="dashboard-brand-switch" />
+              </span>
+              <small>AVAILABLE</small>
+            </button>
+            <div className="dashboard-header-actions">
+              {user ? (
+                <button
+                  type="button"
+                  className="dashboard-auth"
+                  onClick={async () => {
+                    const signedOut = await logOut();
+                    setSignOutError(!signedOut);
+                  }}
+                >
+                  Log out
+                </button>
+              ) : (
+                <button type="button" className="dashboard-auth dashboard-auth-primary" onClick={logIn}>
+                  Log in
+                </button>
+              )}
+              <button
+                type="button"
+                className={`dashboard-icon-btn ${tab === "notifications" ? "is-active" : ""}`}
+                aria-label="Notifications"
+                aria-pressed={tab === "notifications"}
+                onClick={() => setTab("notifications")}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+                  <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={`dashboard-avatar ${tab === "profile" ? "is-active" : ""}`}
+                aria-label="Profile"
+                onClick={() => setTab("profile")}
+              >
+                {initials(displayName)}
+              </button>
+            </div>
+          </div>
+        </header>
+        {signOutError && (
+          <p className="dashboard-auth-error" role="alert">
+            Couldn’t sign out. Try again.
+          </p>
+        )}
+        <main className="dashboard-content">
+          <div hidden={tab !== "go"}>
+            <DiscoverPage
+              active={tab === "go"}
+              revision={revision}
+              token={token}
+              userId={account?.user_id}
+              onParty={showParty}
+            />
+          </div>
+          {tab === "available" && (
+            <PostPage
+              token={token}
+              email={user?.email ?? ""}
+              displayName={displayName === "You" ? "" : displayName}
+              onPosted={(listing) => {
+                setRevision((value) => value + 1);
+                if (listing.mode === "ACTIVITY" && token) showParty(listing.id);
+                else setTab("profile");
+              }}
+            />
           )}
-          <button type="button" className="dashboard-notifications" aria-label="Notifications" onClick={() => setTab("notifications")}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
-          </button>
-          <button type="button" className="dashboard-avatar" aria-label="Profile" onClick={() => setTab("profile")}>{initials(displayName)}</button>
-        </div>
-      </header>
-      {signOutError && <p className="dashboard-auth-error" role="alert">Couldn’t sign out. Try again.</p>}
-      <main className="dashboard-content">
-        <div hidden={tab !== "go"}><DiscoverPage active={tab === "go"} revision={revision} token={token} userId={account?.user_id} onParty={showParty} /></div>
-        {tab === "available" && (
-          <PostPage
-            token={token}
-            email={user?.email ?? ""}
-            displayName={displayName === "You" ? "" : displayName}
-            onPosted={(listing) => {
-              setRevision((value) => value + 1);
-              if (listing.mode === "ACTIVITY" && token) showParty(listing.id);
-              else setTab("profile");
-            }}
-          />
-        )}
-        {tab === "profile" && (
-          <>
-          <ProfilePage
-            userId={profileUserId}
-            name={displayName}
-            revision={revision}
-            signedIn
-            onCreate={() => setTab("available")}
-            token={token}
-            onParty={showParty}
-          />
-          {account && <p>Your username is <strong>@{account.username}</strong></p>}
-          </>
-        )}
-        {tab === "inbox" && <MessagesPage key={partyTarget} token={token} userId={account?.user_id ?? null} initialPartyId={partyTarget} />}
-        {(tab === "communities" || tab === "notifications") && (
-          <section className="dashboard-section">
-            <h1>{sectionTitles[tab]}</h1>
-            <p>This section is a navigation preview.</p>
-            <button type="button" onClick={() => setTab("go")}>Back to Home</button>
-          </section>
-        )}
-      </main>
-      <BottomNavigation tab={tab} setTab={(next) => {
-        setPartyTarget(null);
-        if (next === "go") setRevision((value) => value + 1);
-        setTab(next);
-      }} unread={live.threads.reduce((n,t) => n+t.unread,0)} />
-    </div>
+          {tab === "profile" && (
+            <ProfilePage
+              userId={profileUserId}
+              name={displayName}
+              username={account?.username}
+              revision={revision}
+              signedIn={Boolean(user)}
+              onCreate={() => setTab("available")}
+              token={token}
+              onParty={showParty}
+            />
+          )}
+          {tab === "inbox" && (
+            <MessagesPage
+              key={partyTarget}
+              token={token}
+              userId={account?.user_id ?? null}
+              initialPartyId={partyTarget}
+            />
+          )}
+          {(tab === "communities" || tab === "notifications") && (
+            <section className="dashboard-section preview-card">
+              <div className="preview-icon" aria-hidden="true">
+                {tab === "communities" ? (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+                    <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
+                  </svg>
+                )}
+              </div>
+              <span className="status-pill">Preview</span>
+              <h1>{sectionCopy[tab].title}</h1>
+              <p>{sectionCopy[tab].body}</p>
+              <button type="button" className="btn btn-primary" onClick={() => setTab("go")}>
+                Back to Home
+              </button>
+            </section>
+          )}
+        </main>
+        <BottomNavigation
+          tab={tab}
+          setTab={(next) => {
+            setPartyTarget(null);
+            if (next === "go") setRevision((value) => value + 1);
+            setTab(next);
+            window.scrollTo({ top: 0 });
+          }}
+          unread={live.threads.reduce((n, t) => n + t.unread, 0)}
+        />
+      </div>
     </LiveInbox.Provider>
   );
 }
@@ -138,6 +223,10 @@ async function logOut() {
 }
 
 function initials(name: string) {
-  const letters = name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+  const letters = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
   return letters || "GO";
 }

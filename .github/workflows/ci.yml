@@ -45,6 +45,7 @@ jobs:
           --health-retries 5
 
     env:
+      RATE_LIMIT_REDIS_URL: redis://127.0.0.1:6379/0
       GOA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
       SERVICE: ${{ matrix.service }}
       DATABASE_URL: postgresql://goa_ci:ci-only-password@127.0.0.1:5432/goa_ci
@@ -72,7 +73,7 @@ jobs:
           docker build -t goa-ci -f "services/$SERVICE/Dockerfile" .
           docker run --detach --name goa-ci --network host \
             --env DJANGO_SECRET_KEY --env DJANGO_DEBUG --env DJANGO_ALLOWED_HOSTS \
-            --env DATABASE_URL --env SUPABASE_URL --env SUPABASE_JWT_AUDIENCE \
+            --env RATE_LIMIT_REDIS_URL --env DATABASE_URL --env SUPABASE_URL --env SUPABASE_JWT_AUDIENCE \
             --env ALLOW_DEV_AUTH_HEADER --env ENABLE_API_DOCS --env PORT=8000 goa-ci
           trap 'docker logs goa-ci || true; docker rm -f goa-ci || true' EXIT
           curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-connrefused \

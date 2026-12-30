@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -20,6 +21,7 @@ def authorization_header_for(supabase_user_id):
         {
             "sub": str(supabase_user_id),
             "aud": TEST_JWT_AUDIENCE,
+            "exp": int(time.time()) + 300,
             "iss": TEST_JWT_ISSUER,
         },
         TEST_PRIVATE_KEY,

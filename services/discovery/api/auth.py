@@ -28,7 +28,7 @@ class AuthenticationUnavailableError(Exception):
 @lru_cache(maxsize=4)
 def _get_jwks_client(jwks_url):
     """Reuse JWKS clients so their public-key cache survives across requests."""
-    return PyJWKClient(jwks_url, timeout=5)
+    return PyJWKClient(jwks_url, timeout=1.5)
 
 
 def get_current_user_from_headers(headers):
@@ -66,10 +66,17 @@ def _get_current_user_from_authorization_header(authorization):
             algorithms=["ES256"],
             audience=settings.SUPABASE_JWT_AUDIENCE,
             issuer=settings.SUPABASE_JWT_ISSUER,
+            options={"require": ["sub", "exp"]},
         )
     except PyJWKClientConnectionError as exc:
         raise AuthenticationUnavailableError("Supabase keys unavailable") from exc
-    except (InvalidTokenError, PyJWKClientError) as exc:
+    except (
+        InvalidTokenError,
+        PyJWKClientError,
+        TypeError,
+        ValueError,
+        OverflowError,
+    ) as exc:
         raise AuthenticationError("Invalid bearer token") from exc
 
     raw_user_id = payload.get("sub")
