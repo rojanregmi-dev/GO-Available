@@ -1,9 +1,9 @@
-import io
-import json
 from unittest.mock import patch
-from urllib.error import HTTPError, URLError
 from uuid import UUID, uuid4
 
+from django.core.cache import cache
+from goa_runtime.identity import Principal
+from goa_runtime.http import circuit
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -20,40 +20,44 @@ CAROL = UUID(int=3)
 @override_settings(ACCOUNT_SERVICE_URL=ACCOUNT, SOCIAL_SERVICE_URL=SOCIAL)
 class MessagingTests(TestCase):
     def setUp(self):
+        subjects = {}
+        circuit.cache_clear()
+        self.enterContext(
+            patch(
+                "goa_runtime.identity.verify",
+                side_effect=lambda token: Principal(
+                    subjects.setdefault(token, uuid4()), 4102444800
+                ),
+            )
+        )
         self.blocked = False
         self.are_friends = True
         self.social_unavailable = False
         self.account_unavailable = False
-        opener = self.enterContext(patch("api.dependencies.build_opener"))
-        opener.return_value.open.side_effect = self.upstream
+        self.enterContext(patch("goa_runtime.http.read", side_effect=self.upstream))
         self.alice = APIClient(HTTP_AUTHORIZATION="Bearer alice")
         self.bob = APIClient(HTTP_AUTHORIZATION="Bearer bob")
         self.carol = APIClient(HTTP_AUTHORIZATION="Bearer carol")
 
-    def upstream(self, request, *, timeout):
-        assert timeout == 3
+    def upstream(self, origin, path, headers, limit):
         user = {
             "Bearer alice": ALICE,
             "Bearer bob": BOB,
             "Bearer carol": CAROL,
-        }.get(request.get_header("Authorization"))
+        }.get(headers["Authorization"])
         if not user:
-            raise HTTPError(request.full_url, 401, "Unauthorized", {}, None)
+            return 401, None
 
-        if request.full_url == f"{ACCOUNT}/api/v1/account/me":
+        if origin + path == f"{ACCOUNT}/api/v1/account/me":
             if self.account_unavailable:
-                raise URLError("Account unavailable")
-            return io.BytesIO(json.dumps({"user_id": str(user)}).encode())
+                raise OSError("Account unavailable")
+            return 200, {"user_id": str(user)}
 
         peer = BOB if user == ALICE else ALICE
-        assert request.full_url == f"{SOCIAL}/api/v1/social/messaging-permission/{peer}"
+        assert origin + path == f"{SOCIAL}/api/v1/social/messaging-permission/{peer}"
         if self.social_unavailable:
-            raise URLError("Social unavailable")
-        return io.BytesIO(
-            json.dumps(
-                {"are_friends": self.are_friends, "blocked": self.blocked}
-            ).encode()
-        )
+            raise OSError("Social unavailable")
+        return 200, {"are_friends": self.are_friends, "blocked": self.blocked}
 
     def open_conversation(self):
         response = self.alice.post(BASE, {"peer_user_id": BOB}, format="json")
@@ -151,6 +155,7 @@ class MessagingTests(TestCase):
             self.alice.post(BASE, {"peer_user_id": BOB}, format="json").status_code, 503
         )
         self.assertEqual(Message.objects.count(), 0)
+        cache.clear()  # Exercise an Account cache miss during the outage.
         self.account_unavailable = True
         self.assertEqual(self.alice.get(BASE).status_code, 503)
 

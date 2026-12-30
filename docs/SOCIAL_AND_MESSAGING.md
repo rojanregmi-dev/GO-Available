@@ -14,7 +14,7 @@ For a party, post an activity with a guest limit. Guests use **Request to join**
 | `POST /api/v1/messaging/conversations/<id>/messages` | Send `body` and a client-generated UUID in `client_message_id`. |
 | `POST /api/v1/messaging/conversations/<id>/plans` | Share a plan card with `client_message_id`, `title`, and optional `planned_at` and `place`. |
 
-- Send a Supabase bearer token. Messaging asks Account for the caller’s stable `user_id`. Request fields and development headers cannot set the sender.
+- Send a Supabase bearer token. Messaging verifies the JWT locally and resolves the caller's stable `user_id` through Account. Request fields and development headers cannot set the sender.
 - Only the two participants can view or send to a direct conversation. Other users receive `404`. A pair shares one conversation, regardless of who opens it.
 - Opening or reopening a conversation requires a friendship. A block in either direction prevents opening and sending. Existing participants can still read their message history.
 - Text is trimmed and must contain 1–6,000 characters. Retry a text message or plan with the same `client_message_id` and content to reuse the original. Reusing that ID with different content in the same thread returns `409`.
@@ -25,6 +25,8 @@ For a party, post an activity with a guest limit. Guests use **Request to join**
 
 The web app uses one WebSocket per signed-in tab. Connect to `/api/v1/messaging/live` through the Messaging proxy. Send `{"token":"<access token>"}` in the first frame within eight seconds. After `ready`, send `{"type":"ping"}` every 20 seconds. Redis tracks each tab separately. An unclean disconnect can leave presence visible for up to 55 seconds. The UI checks presence every eight seconds. An unavailable presence service returns `null`.
 
+When Supabase issues a new access token, send `{"type":"refresh","token":"<new access token>"}` on the current socket before expiry. The server replies with `{"type":"refreshed"}` only for the same verified subject and GO account. No refresh token is sent to Messaging. Each ping renews presence up to the access token’s expiry. An expired or mismatched token closes the connection with `4401`. A frame limit closes it with `4429`. On `1013`, back off and reconnect. A rejected handshake may surface as HTTP 403 before the upgrade.
+
 | HTTP endpoint under `/api/v1/messaging` | Meaning |
 | --- | --- |
 | `GET /inbox` | Current direct and approved party threads with latest message, unread count and undelivered count. If Discovery fails, `parties_available` is false and the response contains direct chats only. |
@@ -33,7 +35,7 @@ The web app uses one WebSocket per signed-in tab. Connect to `/api/v1/messaging/
 | `GET /conversations/<id>/receipts?message_id=<uuid>` | Presence and per-recipient receipts for messages you sent. Repeat the parameter for more IDs. Direct visibility requires an unblocked friendship. |
 
 1. **Sent** means Messaging saved the message. A transaction locks one conversation and assigns increasing timestamps. Concurrent sends follow the order in which the server acquires that lock. The client merges by message ID and sorts by server time.
-2. **Live delivery** starts after commit. Redis carries IDs to each recipient’s worker. The worker checks identity and conversation access before sending the message body over the socket. The client refreshes summaries on `message`, `party` and `receipt` events. A new approval produces one server-generated `JOIN` message when Messaging next syncs the party. Discovery keeps the admission ID so missed events can be replayed.
+2. **Live delivery** starts after commit. Redis carries IDs to each recipient’s worker. The worker checks token expiry and conversation access before sending the message body over the socket. The client refreshes summaries on `message`, `party` and `receipt` events. A new approval produces one server-generated `JOIN` message when Messaging next syncs the party. Discovery keeps the admission ID so missed events can be replayed.
 3. **Delivered** means a recipient’s app confirmed the specific message ID. On login or reconnect, the client fetches pending pages and confirms the IDs it received. Receiving message 12 leaves message 11 pending if it was missed. Receipts are shared across the user’s devices.
 4. **Read** means the message appeared in a visible, focused chat. Opening the inbox alone leaves the message unread. Earlier group history is accessible on approval. Incoming history without read receipts counts as unread, including messages from before the upgrade.
 

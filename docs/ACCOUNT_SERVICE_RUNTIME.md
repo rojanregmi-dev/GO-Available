@@ -52,7 +52,7 @@ Production hosting should run the WSGI app through Gunicorn:
 
 ```zsh
 cd services/account
-python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --graceful-timeout 30
 ```
 
 The host must provide environment variables such as:
@@ -62,6 +62,7 @@ DJANGO_SECRET_KEY
 DJANGO_DEBUG=false
 DJANGO_ALLOWED_HOSTS
 DATABASE_URL
+REDIS_URL
 SUPABASE_URL
 SUPABASE_JWT_AUDIENCE
 ```
@@ -82,7 +83,7 @@ docker build -f services/account/Dockerfile .
 The image:
 
 - installs pinned Python dependencies from `requirements.txt`
-- copies only the Account Service source into the runtime image
+- copies the Account Service and shared `goa_runtime` package into the runtime image
 - runs as a non-root `appuser`
 - starts Gunicorn with the host-provided `PORT`
 
@@ -91,7 +92,7 @@ The `.dockerignore` file keeps local secrets, virtual environments, Python cache
 The health endpoints have different jobs:
 
 - `/api/v1/health` confirms that the web process is responding.
-- `/api/v1/ready` runs a small database query and returns `503` when the Account database is unavailable.
+- `/api/v1/ready` checks Redis connectivity and runs a small database query. Either failure returns `503`.
 
 A hosting platform should send traffic to the Account Service only after the readiness endpoint reports `200`.
 
@@ -100,7 +101,7 @@ If PostgreSQL becomes temporarily unavailable during an authenticated Account re
 If the Supabase JWKS endpoint is unreachable when a signing key must be fetched,
 the API also returns `503` with `Retry-After: 5`. A malformed or invalid JWT
 still returns `401`. The JWKS set is cached by the verifier for five minutes,
-and its outbound request times out after five seconds.
+and its outbound request uses a 1.5 second socket timeout.
 
 ## CI Runtime Check
 

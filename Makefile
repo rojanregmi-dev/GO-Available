@@ -12,6 +12,10 @@ check: backend web
 backend: $(SERVICES)
 
 # Keep local runtime settings and hosted credentials out of backend checks.
+GOA_TEST_REDIS_URL ?= redis://127.0.0.1:6379/0
+$(SERVICES): export GOA_TEST_REDIS_URL := $(GOA_TEST_REDIS_URL)
+$(SERVICES): export RATE_LIMIT_REDIS_URL := $(GOA_TEST_REDIS_URL)
+$(SERVICES): export RATE_LIMIT_NAMESPACE := goa-check-$(shell date +%s)-$(shell echo $$$$)
 $(SERVICES): export PYTHON_DOTENV_DISABLED := 1
 $(SERVICES): export DATABASE_URL := $(GOA_CHECK_DATABASE_URL)
 $(SERVICES): export DJANGO_SECRET_KEY := check-only-secret
@@ -27,7 +31,7 @@ $(SERVICES): export SOCIAL_SERVICE_URL := https://social.example.invalid
 $(SERVICES): export SOCIAL_MESSAGING_KEY := check-only-key
 
 $(SERVICES):
-	"$(PYTHON)" -m black --check services/$@
+	"$(PYTHON)" -m black --check services/$@ services/goa_runtime
 	cd services/$@ && "$(PYTHON)" manage.py check
 	cd services/$@ && "$(PYTHON)" $(if $(filter messaging,$@),-c "import config.asgi",-m gunicorn --check-config config.wsgi:application)
 	cd services/$@ && "$(PYTHON)" manage.py makemigrations --check --dry-run

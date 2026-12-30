@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import exception_handler
 from rest_framework.exceptions import AuthenticationFailed
 
-from api.party_identity import DependencyUnavailable
+from goa_runtime.http import DependencyUnavailable
 
 from api.auth import AuthenticationUnavailableError
 

@@ -54,6 +54,7 @@ class AccountRateLimitTests(SupabaseAuthTestMixin, TestCase):
             format="json",
             HTTP_AUTHORIZATION=authorization,
         )
+        authorization = authorization_header_for(supabase_user_id)
         third_response = self.client.post(
             "/api/v1/account",
             {"username": "rate_user", "display_name": "Rate User"},
