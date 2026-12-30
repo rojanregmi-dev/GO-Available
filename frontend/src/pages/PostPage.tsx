@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ensureAccount } from "../lib/account";
-import { createDiscoveryListing } from "../lib/discovery";
+import { createDiscoveryListing, type DiscoveryListing } from "../lib/discovery";
 import { previewIdentity } from "../lib/previewIdentity";
 import type { FeedMode } from "../lib/labels";
 
@@ -20,13 +20,17 @@ export function PostPage({
   token: string | null;
   email: string;
   displayName: string;
-  onPosted: () => void;
+  onPosted: (listing: DiscoveryListing) => void;
 }) {
   const [mode, setMode] = useState<(typeof MODES)[number]>("ACTIVITY");
   const [when, setWhen] = useState<(typeof WHEN)[number]>("NOW");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const devPreview = import.meta.env.DEV && !token && new URLSearchParams(location.search).get("preview") === "discover";
+  const pending = useRef<{
+    fingerprint: string; key: string; body: Parameters<typeof createDiscoveryListing>[1];
+  } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,36 +39,53 @@ export function PostPage({
     const title = String(form.get("title") ?? "").trim();
     const place = String(form.get("place") ?? "").trim();
     const detail = String(form.get("detail") ?? "").trim();
+    const capacity = mode === "ACTIVITY" ? Number(form.get("capacity")) : 8;
+    const latitude = String(form.get("latitude") ?? "").trim();
+    const longitude = String(form.get("longitude") ?? "").trim();
+    const fingerprint = JSON.stringify([email, title, mode, when, place, detail, capacity, latitude, longitude]);
     setError("");
     setBusy(true);
     try {
-      const preview = previewIdentity();
+      if (Boolean(latitude) !== Boolean(longitude)) throw new Error("Enter both latitude and longitude.");
+      const preview = devPreview ? previewIdentity() : null;
       const userId = token
         ? (await ensureAccount(token, email, displayName)).user_id
-        : preview.userId;
-      const location = await readLocation();
-      const window = timeWindow(when);
-      await createDiscoveryListing(token ? { token } : { devUserId: preview.devUserId }, {
-        user_id: userId,
-        title,
-        mode,
-        place,
-        note: detail,
-        theme: THEMES[mode],
-        latitude: location.latitude,
-        longitude: location.longitude,
-        starts_at: window.starts_at,
-        ends_at: window.ends_at,
-        capacity: mode === "ACTIVITY" ? Number(form.get("capacity")) : 8,
-      });
-      setNote(location.usedDevice ? "Posted near you." : "Posted near the demo area because location was unavailable.");
-      onPosted();
+        : preview!.userId;
+      if (!pending.current || pending.current.fingerprint !== fingerprint) {
+        const location = latitude && longitude
+          ? { latitude: Number(latitude), longitude: Number(longitude) }
+          : await readLocation(devPreview);
+        const window = timeWindow(when);
+        pending.current = {
+          fingerprint, key: crypto.randomUUID(), body: {
+            user_id: userId,
+            title,
+            mode,
+            place,
+            note: detail,
+            theme: THEMES[mode],
+            latitude: location.latitude,
+            longitude: location.longitude,
+            starts_at: window.starts_at,
+            ends_at: window.ends_at,
+            capacity,
+          },
+        };
+      }
+      const listing = await createDiscoveryListing(
+        token ? { token } : { devUserId: preview!.devUserId }, pending.current.body, pending.current.key,
+      );
+      pending.current = null;
+      setNote("Your post is live.");
+      onPosted(listing);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create this post.");
     } finally {
       setBusy(false);
     }
   }
+
+  if (!token && !devPreview) return <section className="post-panel"><h1>Post</h1><p><a href="/">Sign in</a> to create a post.</p></section>;
 
   return (
     <form className="post-panel" onSubmit={(event) => void submit(event)}>
@@ -80,6 +101,11 @@ export function PostPage({
       <label>Title<input name="title" required maxLength={80} placeholder="Pickup basketball" /></label>
       <label>Place<input name="place" required maxLength={120} placeholder="Rec Center" /></label>
       <label>Detail<input name="detail" maxLength={500} placeholder="Anything guests should know" /></label>
+      <details><summary>Set location manually</summary>
+        <p>Leave both fields empty to use your current location.</p>
+        <label>Latitude<input name="latitude" type="number" step="any" min={-90} max={90} /></label>
+        <label>Longitude<input name="longitude" type="number" step="any" min={-180} max={180} /></label>
+      </details>
       {mode === "ACTIVITY" && <label>Guest spots<input name="capacity" type="number" min={1} max={100} defaultValue={7} required /></label>}
       <div className="chip-row" role="group" aria-label="When">
         {WHEN.map((item) => (
@@ -118,25 +144,28 @@ function timeWindow(when: (typeof WHEN)[number]) {
   return { starts_at: start.toISOString(), ends_at: end.toISOString() };
 }
 
-function readLocation() {
-  return new Promise<{ latitude: number; longitude: number; usedDevice: boolean }>((resolve) => {
+function readLocation(allowDemo: boolean) {
+  return new Promise<{ latitude: number; longitude: number }>((resolve, reject) => {
+    function unavailable() {
+      if (allowDemo) resolve(FALLBACK);
+      else reject(new Error("Allow location access or enter latitude and longitude for your post."));
+    }
     if (!navigator.geolocation) {
-      resolve({ ...FALLBACK, usedDevice: false });
+      unavailable();
       return;
     }
-    const timer = window.setTimeout(() => resolve({ ...FALLBACK, usedDevice: false }), 4000);
+    const timer = window.setTimeout(unavailable, 4000);
     navigator.geolocation.getCurrentPosition(
       (position) => {
         window.clearTimeout(timer);
         resolve({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
-          usedDevice: true,
         });
       },
       () => {
         window.clearTimeout(timer);
-        resolve({ ...FALLBACK, usedDevice: false });
+        unavailable();
       },
       { enableHighAccuracy: false, maximumAge: 60_000, timeout: 3500 },
     );

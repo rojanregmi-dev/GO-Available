@@ -1,12 +1,15 @@
+from uuid import UUID
+
 from django.conf import settings
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework.decorators import api_view, authentication_classes, throttle_classes
 from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
+from api.party_identity import owned_payload
 from api.clock import now as clock_now
+from api.serializers import serialize_listing
 from api.services.listings import (
-    ListingError,
     close_listing,
     create_listing,
     discovery_zone,
@@ -14,10 +17,10 @@ from api.services.listings import (
     list_feed,
     list_profile,
     period_for,
-    serialize_listing,
     update_listing,
 )
 from api.throttles import ListingWriteThrottle
+from api.validation import ListingError
 
 LISTING_SCHEMA = {
     "type": "object",
@@ -37,6 +40,7 @@ LISTING_SCHEMA = {
         "distance_meters": {"type": "integer", "nullable": True},
         "starts_at": {"type": "string", "format": "date-time"},
         "ends_at": {"type": "string", "format": "date-time"},
+        "capacity": {"type": "integer"},
         "spots_left": {"type": "integer"},
     },
 }
@@ -205,12 +209,20 @@ def listing_item(request, listing_id):
 
 @extend_schema(
     auth=[{"bearerAuth": []}],
+    parameters=[
+        OpenApiParameter(
+            name="Idempotency-Key", type=UUID, location=OpenApiParameter.HEADER
+        )
+    ],
     request={"application/json": {"type": "object"}},
     responses={
         201: LISTING_SCHEMA,
         400: OpenApiResponse(description="Invalid listing."),
         401: OpenApiResponse(description="Authentication required."),
-        409: OpenApiResponse(description="Account identity conflict."),
+        403: OpenApiResponse(description="The supplied account is not the caller."),
+        409: OpenApiResponse(
+            description="Identity conflict or reused post key with different content."
+        ),
     },
 )
 @api_view(["POST"])
@@ -221,7 +233,14 @@ def listing_create(request):
     if viewer is None:
         return Response({"detail": "Authentication required."}, status=401)
     try:
-        listing = create_listing(viewer.supabase_user_id, request.data)
+        raw_key = request.headers.get("Idempotency-Key")
+        try:
+            key = UUID(raw_key) if raw_key is not None else None
+        except ValueError:
+            return Response({"detail": "Idempotency-Key must be a UUID."}, status=400)
+        listing = create_listing(
+            viewer.supabase_user_id, owned_payload(request), client_post_id=key
+        )
     except ListingError as exc:
         return _error(exc)
     current = clock_now()

@@ -36,6 +36,8 @@ class Listing(models.Model):
         MEET = "MEET"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    client_post_id = models.UUIDField(null=True, editable=False)
+    create_fingerprint = models.CharField(max_length=64, blank=True, editable=False)
     user_id = models.UUIDField()
     supabase_user_id = models.UUIDField()
     title = models.CharField(max_length=80)
@@ -55,6 +57,12 @@ class Listing(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["supabase_user_id", "client_post_id"],
+                name="discovery_unique_client_post",
+            )
+        ]
         indexes = [
             models.Index(fields=["ends_at", "closed_at"]),
             models.Index(fields=["mode", "starts_at"]),
@@ -70,6 +78,7 @@ class JoinRequest(models.Model):
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"
         ACCEPTED = "ACCEPTED", "Accepted"
+        WAITLISTED = "WAITLISTED", "Waitlisted"
         DECLINED = "DECLINED", "Declined"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -78,7 +87,7 @@ class JoinRequest(models.Model):
     )
     user_id = models.UUIDField()
     status = models.CharField(
-        max_length=8, choices=Status.choices, default=Status.PENDING
+        max_length=10, choices=Status.choices, default=Status.PENDING
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -89,3 +98,17 @@ class JoinRequest(models.Model):
             )
         ]
         indexes = [models.Index(fields=["user_id", "status"])]
+
+
+class Admission(models.Model):
+    """Durable approval event. Its ID lets Messaging replay without duplicates."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="admissions"
+    )
+    user_id = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]

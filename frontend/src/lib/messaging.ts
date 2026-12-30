@@ -1,12 +1,4 @@
-import { accountApiBase, type GoAccount } from "./account";
-
-export type Relationship = {
-  id: string;
-  peer_user_id: string;
-  status: "NONE" | "PENDING" | "ACCEPTED" | "DECLINED";
-  incoming: boolean;
-  blocked_by_you: boolean;
-};
+import { request } from "./http";
 
 export type Conversation = {
   id: string;
@@ -15,55 +7,23 @@ export type Conversation = {
 };
 
 type MessageFields = { id: string; sender_user_id: string; body: string; created_at: string };
-export type Message = MessageFields & (
-  | { kind: "TEXT"; payload: null }
-  | { kind: "PLAN_CARD"; payload: { title: string; place: string | null; planned_at: string | null } }
-);
+export type Message = MessageFields &
+  (
+    | { kind: "TEXT" | "JOIN"; payload: null }
+    | { kind: "PLAN_CARD"; payload: { title: string; place: string | null; planned_at: string | null } }
+  );
 
-const social = (import.meta.env.VITE_SOCIAL_API_URL?.trim() || "/social-api").replace(/\/$/, "") + "/api/v1/social";
-export const messagingApiBase = (import.meta.env.VITE_MESSAGING_API_URL?.trim() || "/messaging-api").replace(/\/$/, "") + "/api/v1/messaging";
-const relationships = social + "/relationships";
+export const messagingApiBase =
+  (import.meta.env.VITE_MESSAGING_API_URL?.trim() || "/messaging-api").replace(/\/$/, "") +
+  "/api/v1/messaging";
 const conversations = messagingApiBase + "/conversations";
 
-export async function request<T>(token: string, url: string, options: RequestInit = {}, allowMissing = false): Promise<T> {
-  const headers = new Headers(options.headers);
-  headers.set("Authorization", `Bearer ${token}`);
-  if (options.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(url, { ...options, headers });
-  if (response.status === 404 && allowMissing) return [] as T;
-  if (!response.ok) {
-    const data = await response.json().catch(() => null) as { detail?: unknown } | null;
-    if (response.status === 401) throw new Error("Your session expired. Please sign in again.");
-    if (response.status === 503) throw new Error("Messaging is temporarily unavailable. Try again shortly.");
-    throw new Error(typeof data?.detail === "string" ? data.detail : "That action could not be completed.");
-  }
-  return (response.status === 204 ? undefined : await response.json()) as T;
-}
-
-export function findPerson(token: string, username: string) {
-  const params = new URLSearchParams({ username });
-  return request<GoAccount[]>(token, `${accountApiBase()}/api/v1/account/people?${params}`, {}, true);
-}
-
-export async function loadPeople(token: string, ids: string[]) {
-  const people: GoAccount[] = [];
-  for (let start = 0; start < ids.length; start += 100) {
-    const params = new URLSearchParams(ids.slice(start, start + 100).map((id) => ["user_id", id]));
-    people.push(...await request<GoAccount[]>(token, `${accountApiBase()}/api/v1/account/people?${params}`, {}, true));
-  }
-  return people;
-}
-
-export const listRelationships = (token: string) => request<Relationship[]>(token, relationships);
 export const listConversations = (token: string) => request<Conversation[]>(token, conversations);
-export const askToConnect = (token: string, peer: string) =>
-  request<Relationship>(token, relationships, { method: "POST", body: JSON.stringify({ peer_user_id: peer }) });
-export const decideFriendship = (token: string, id: string, accept: boolean) =>
-  request<Relationship>(token, `${relationships}/${id}/decision`, { method: "POST", body: JSON.stringify({ accept }) });
-export const setBlocked = (token: string, peer: string, blocked: boolean) =>
-  request<void>(token, `${social}/blocks/${peer}`, { method: blocked ? "PUT" : "DELETE" });
 export const openConversation = (token: string, peer: string) =>
-  request<Conversation>(token, conversations, { method: "POST", body: JSON.stringify({ peer_user_id: peer }) });
+  request<Conversation>(token, conversations, {
+    method: "POST",
+    body: JSON.stringify({ peer_user_id: peer }),
+  });
 
 export const PAGE_SIZE = 50;
 
@@ -78,4 +38,66 @@ export function sendChatItem(token: string, id: string, kind: "messages" | "plan
     method: "POST",
     body: JSON.stringify(data),
   });
+}
+
+export type ThreadSummary = {
+  id: string;
+  listing_id: string | null;
+  last_message: Message | null;
+  unread: number;
+  pending: number;
+};
+export type Receipt = {
+  user_id: string;
+  message_id: string;
+  delivered_at: string;
+  read_at: string | null;
+};
+export type ThreadStatus = { online: string[] | null; receipts: Receipt[] };
+export type Inbox = { parties_available: boolean; threads: ThreadSummary[] };
+
+export function fetchInbox(token: string, signal: AbortSignal) {
+  return request<Inbox>(token, messagingApiBase + "/inbox", { signal });
+}
+
+export function confirmMessages(token: string, id: string, ids: string[], state: "delivered" | "read") {
+  return request<void>(token, conversations + "/" + id + "/receipts", {
+    method: "POST",
+    body: JSON.stringify({ message_ids: ids, state }),
+  });
+}
+
+// Only acknowledge the exact messages returned to this client. A later page cannot hide a gap.
+export async function catchUp(token: string, thread: ThreadSummary, signal: AbortSignal) {
+  for (let remaining = thread.pending; remaining > 0 && !signal.aborted;) {
+    const page = await request<Message[]>(token, conversations + "/" + thread.id + "/pending", { signal });
+    if (!page.length || signal.aborted) return;
+    await confirmMessages(
+      token,
+      thread.id,
+      page.map((message) => message.id),
+      "delivered",
+    );
+    remaining -= page.length;
+  }
+}
+
+export async function threadStatus(token: string, id: string, sent: string[], signal: AbortSignal) {
+  const status: ThreadStatus = { online: null, receipts: [] };
+  for (let offset = 0; offset < Math.max(1, sent.length); offset += 80) {
+    const params = new URLSearchParams(sent.slice(offset, offset + 80).map((key) => ["message_id", key]));
+    const chunk = await request<ThreadStatus>(token, conversations + "/" + id + "/receipts?" + params, {
+      signal,
+    });
+    status.online = chunk.online;
+    status.receipts.push(...chunk.receipts);
+  }
+  return status;
+}
+
+export function preview(item: Message | null | undefined, userId: string, name?: string) {
+  if (!item) return "";
+  const author = item.sender_user_id === userId ? "You" : name;
+  if (item.kind === "JOIN") return (author || "A guest") + " joined the group";
+  return (author ? author + ": " : "") + (item.kind === "PLAN_CARD" ? "Plan · " : "") + item.body;
 }

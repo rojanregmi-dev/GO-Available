@@ -3,13 +3,14 @@ from rest_framework.decorators import api_view, authentication_classes, throttle
 from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
+from api.serializers import serialize_location
+from api.party_identity import owned_payload
 from api.services.listings import (
-    ListingError,
     get_location,
     save_location,
-    serialize_location,
 )
 from api.throttles import ListingWriteThrottle
+from api.validation import ListingError
 
 LOCATION_SCHEMA = {
     "type": "object",
@@ -52,7 +53,7 @@ def location(request):
         if request.method == "GET":
             saved = get_location(viewer.supabase_user_id)
         else:
-            saved = save_location(viewer.supabase_user_id, request.data)
+            saved = save_location(viewer.supabase_user_id, owned_payload(request))
     except ListingError as exc:
         return Response({"detail": exc.detail}, status=exc.status_code)
     return Response(serialize_location(saved))

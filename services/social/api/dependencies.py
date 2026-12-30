@@ -63,6 +63,15 @@ def get_caller(request):
         ) from exc
 
 
+def ensure_peer(caller, peer_id):
+    _get_json(
+        settings.ACCOUNT_SERVICE_URL,
+        f"/api/v1/account/people?user_id={peer_id}",
+        caller.authorization,
+        "Account",
+    )
+
+
 def exception_handler(exc, context):
     if isinstance(exc, AuthenticationFailed):
         return Response(

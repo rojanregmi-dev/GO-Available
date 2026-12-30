@@ -17,9 +17,11 @@ class CorsMiddleware:
         if origin:
             response["Access-Control-Allow-Origin"] = origin
             response["Access-Control-Allow-Headers"] = (
-                "Authorization, Content-Type, X-Supabase-User-Id"
+                "Authorization, Content-Type, Idempotency-Key, X-Supabase-User-Id"
             )
-            response["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, OPTIONS"
+            response["Access-Control-Allow-Methods"] = (
+                "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            )
             response["Vary"] = "Origin"
         return response
 
