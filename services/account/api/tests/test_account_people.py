@@ -45,6 +45,7 @@ class PeopleTests(SupabaseAuthTestMixin, TestCase):
                     "user_id": str(self.person.user_id),
                     "username": "alice",
                     "display_name": "Alice",
+                    "avatar_url": None,
                 }
             ],
         )

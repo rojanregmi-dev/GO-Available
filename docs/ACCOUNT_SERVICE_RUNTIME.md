@@ -12,7 +12,7 @@ Gunicorn is the first production runtime for the Account Service.
 
 Run `make account` from the repository root to check the service and run its tests with isolated settings.
 
-Account uses a PostgreSQL sequence for user numbers. Create a separate `goa_account` database and configure `services/account/.env` from the example before migrating. For the web dashboard, use the port in the Vite proxy.
+Account uses a PostgreSQL sequence for user numbers. Create a separate `goa_account` database and configure `services/account/.env` from the example before migrating. Profile pictures are stored under `services/account/media`, which stays out of Git. For the web dashboard, use the port in the Vite proxy.
 
 ```zsh
 cd services/account

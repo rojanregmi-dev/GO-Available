@@ -415,3 +415,9 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - Built all four Docker images. Temporary containers passed health, readiness and header checks. Two Social replicas shared one Redis budget. Three requests under a two-request limit returned 401, 401, 429. Local APIs were restarted and passed readiness behind the web proxy.
 - No new teach-back recorded. Review why caching an account ID does not replace a party membership check.
 - Next step before release is to confirm the status of the previously reported Supabase secret and weak test password with the project owner. Replace and revoke any still-active exposed credential, reset the test password, and verify hosted sign-in and socket renewal. No hosted credentials were changed or verified here.
+
+## Profile photo, name, and personal calendar
+
+- Account now owns the profile picture and personal calendar. The Profile tab can edit the display name and username, upload a JPEG, PNG, or WebP picture, and keep plans, events, and meetings on a month calendar. Hosted and accepted activities from Discovery appear on the same days.
+- Applied Account migration `0004` to the local `goa_account` database and restarted Account on `127.0.0.1:8010`. `make account` passed 48 tests. The web client tests and production build passed.
+- An isolated local issuer, Account, Discovery, and Vite session verified name edit, photo upload, hosted activity on the calendar, adding a personal plan, and removing a personal entry. Hosted Google sign-in was later restored after the paused Supabase project was resumed and the Google client secret in Auth was corrected.

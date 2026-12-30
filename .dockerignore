@@ -10,6 +10,7 @@ __pycache__/
 **/.env.*
 **/*.sqlite3
 **/*.sqlite3-*
+**/media
 **/node_modules
 .cursor/
 

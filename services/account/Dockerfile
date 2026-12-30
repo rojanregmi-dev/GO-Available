@@ -15,6 +15,9 @@ RUN python -m pip install --upgrade pip \
 COPY --chown=appuser:appuser services/goa_runtime ./services/goa_runtime
 COPY --chown=appuser:appuser services/account ./services/account
 
+RUN mkdir -p /app/services/account/media/avatars \
+    && chown -R appuser:appuser /app/services/account/media
+
 USER appuser
 WORKDIR /app/services/account
 

@@ -98,6 +98,20 @@ test("party requests go to Discovery and chat goes to Messaging", async (t) => {
   assert.deepEqual(calls[2].data, { peer_user_id: "peer" });
 });
 
+test("Account profile updates and calendar writes stay on Account", async (t) => {
+  const calls = mockRequests(t, () => Response.json({ id: "entry", display_name: "New Name" }));
+  await account.updateAccount("test", { display_name: "New Name" });
+  await account.createCalendarEntry("test", {
+    title: "Clinic",
+    kind: "MEETING",
+    starts_at: "2026-12-31T15:00:00.000Z",
+  });
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [
+    ["PATCH", "/account-api/api/v1/account/me"],
+    ["POST", "/account-api/api/v1/account/calendar"],
+  ]);
+});
+
 test("an Account outage is not reported as a Messaging error", async (t) => {
   mockRequests(t, () => new Response(null, { status: 503 }));
   await assert.rejects(account.findPerson("test", "alice"), /This service is temporarily unavailable/);

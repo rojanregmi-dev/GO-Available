@@ -1,4 +1,4 @@
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, extend_schema_field
 from rest_framework import serializers
 from rest_framework.decorators import api_view
 from rest_framework.exceptions import NotFound, ValidationError
@@ -6,12 +6,19 @@ from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
 from api.models import Account
+from api.serializers import avatar_path
 
 
 class PublicPerson(serializers.ModelSerializer):
+    avatar_url = serializers.SerializerMethodField()
+
     class Meta:
         model = Account
-        fields = ["user_id", "username", "display_name"]
+        fields = ["user_id", "username", "display_name", "avatar_url"]
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_avatar_url(self, account):
+        return avatar_path(account)
 
 
 class PeopleQuery(serializers.Serializer):

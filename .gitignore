@@ -6,5 +6,6 @@ __pycache__/
 !.env.example
 .DS_Store
 *.sqlite3
+services/account/media/
 # Local planning notes
 /docs/GO_A_BLUEPRINT.md

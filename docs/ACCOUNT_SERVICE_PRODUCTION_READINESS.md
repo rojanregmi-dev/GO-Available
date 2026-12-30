@@ -101,6 +101,12 @@ GET /api/v1/ready
 POST /api/v1/account
 GET /api/v1/account/me
 PATCH /api/v1/account/me
+POST /api/v1/account/me/avatar
+GET /api/v1/account/avatars/<user_id>
+GET /api/v1/account/calendar
+POST /api/v1/account/calendar
+PATCH /api/v1/account/calendar/<entry_id>
+DELETE /api/v1/account/calendar/<entry_id>
 ```
 
 Current behavior:
@@ -108,6 +114,9 @@ Current behavior:
 - creates accounts for authenticated identities
 - reads the current user's account
 - updates safe profile fields
+- stores a JPEG, PNG, or WebP profile picture up to 2 MB
+- serves that picture without a bearer token so image tags can load it
+- keeps personal calendar plans, events, and meetings private to the signed-in account
 - protects stable identity fields
 - validates username behavior
 - uses stable `user_id` and `supabase_user_id`
