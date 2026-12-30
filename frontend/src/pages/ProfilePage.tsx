@@ -8,12 +8,16 @@ export function ProfilePage({
   revision,
   signedIn,
   onCreate,
+  token,
+  onParty,
 }: {
   userId: string | null;
   name: string;
   revision: number;
   signedIn: boolean;
   onCreate: () => void;
+  token?: string | null;
+  onParty?: (id: string) => void;
 }) {
   const [items, setItems] = useState<DiscoveryListing[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -78,7 +82,8 @@ export function ProfilePage({
         <p className="discovery-empty">No posts yet. A new post appears here as a bubble.</p>
       )}
       {state === "error" && <p className="discovery-empty" role="alert">Your posts could not be loaded.</p>}
-      {selected && <DiscoveryCard item={selected} saved={false} onSave={() => undefined} />}
+      {selected && <DiscoveryCard item={selected} saved={false} onSave={() => undefined}
+        join={token && selected.mode === "ACTIVITY" && <button className="post-submit" type="button" onClick={() => onParty?.(selected.id)}>Manage requests & chat</button>} />}
       <button className="post-submit" type="button" onClick={onCreate}>Create a post</button>
     </section>
   );

@@ -1,6 +1,7 @@
 """Validate and normalize Discovery writes before changing stored data."""
 
 from uuid import UUID
+import math
 
 from django.conf import settings
 from django.utils.dateparse import parse_datetime
@@ -34,7 +35,7 @@ def listing_fields(payload, *, partial, current=None):
         fields["title"] = _required_text(payload, "title", 80)
     if include("mode"):
         mode = payload.get("mode")
-        if mode not in MODES:
+        if not isinstance(mode, str) or mode not in MODES:
             raise ListingError("mode must be EARN, ACTIVITY, or MEET.")
         fields["mode"] = mode
     if include("place"):
@@ -55,7 +56,7 @@ def listing_fields(payload, *, partial, current=None):
         fields["longitude"] = required_coordinate(payload, "longitude", -180, 180)
     if include("capacity"):
         fields["capacity"] = _required_int(payload, "capacity", 1, 100)
-    if include("filled_count"):
+    if "filled_count" in payload:
         fields["filled_count"] = _required_int(payload, "filled_count", 0, 100)
     elif not partial:
         fields["filled_count"] = 0
@@ -90,6 +91,8 @@ def _required_text(payload, name, limit):
     if not isinstance(value, str):
         raise ListingError(f"{name} must be text.")
     cleaned = " ".join(value.split())
+    if "\x00" in cleaned:
+        raise ListingError(f"{name} contains an unsupported null character.")
     if not cleaned or len(cleaned) > limit:
         raise ListingError(f"{name} must be 1-{limit} characters.")
     return cleaned
@@ -101,6 +104,8 @@ def _optional_text(value, limit):
     if not isinstance(value, str):
         raise ListingError("note must be text.")
     cleaned = " ".join(value.split())
+    if "\x00" in cleaned:
+        raise ListingError("note contains an unsupported null character.")
     if len(cleaned) > limit:
         raise ListingError(f"note must be {limit} characters or fewer.")
     return cleaned
@@ -130,8 +135,11 @@ def required_coordinate(payload, name, low, high):
     raw = payload.get(name)
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise ListingError(f"{name} must be a number.")
-    value = float(raw)
-    if value < low or value > high:
+    try:
+        value = float(raw)
+    except OverflowError as exc:
+        raise ListingError(f"{name} is out of range.") from exc
+    if not math.isfinite(value) or value < low or value > high:
         raise ListingError(f"{name} is out of range.")
     return value
 
@@ -159,7 +167,10 @@ def _required_datetime(payload, name):
     raw = payload.get(name)
     if not isinstance(raw, str):
         raise ListingError(f"{name} must be an ISO timestamp.")
-    parsed = parse_datetime(raw)
+    try:
+        parsed = parse_datetime(raw)
+    except ValueError as exc:
+        raise ListingError(f"{name} must be a valid ISO timestamp.") from exc
     if parsed is None:
         raise ListingError(f"{name} must be an ISO timestamp.")
     if timezone_missing(parsed):

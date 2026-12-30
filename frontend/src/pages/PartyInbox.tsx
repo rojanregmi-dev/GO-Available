@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { LiveInbox } from "../hooks/useLiveInbox";
 import { preview } from "../lib/messaging";
 import { loadPeople } from "../lib/account";
+import { closeDiscoveryListing } from "../lib/discovery";
 import {
   leaveParty,
   decideJoin,
@@ -23,7 +24,7 @@ const labels = {
   DECLINED: "Declined",
 };
 
-export function PartyInbox({ token, userId }: { token: string; userId: string }) {
+export function PartyInbox({ token, userId, initialPartyId }: { token: string; userId: string; initialPartyId?: string | null }) {
   const { threads, partyRevision, refresh, connected } = useContext(LiveInbox);
   const summaries = new Map(threads.map((item) => [item.listing_id, item]));
   const [authors, setAuthors] = useState<Record<string, string>>({});
@@ -54,7 +55,9 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [chat, setChat] = useState<PartyChat | null>(null);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [requested, setRequested] = useState(initialPartyId);
   const [error, setError] = useState("");
 
   async function load(token: string, ids: string[]) {
@@ -65,8 +68,10 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
   }
 
   const selectedId = selection?.id;
+  const selectedRole = selection?.role;
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     async function update() {
       try {
         const data = await listParties(token);
@@ -75,32 +80,50 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
         setChat((current) =>
           !current || data.some((p) => p.id === current.party.id && p.chat_open) ? current : null,
         );
-        const selected = data.find((p) => p.id === selectedId);
-        if (selected) {
-          const rows = await listJoinRequests(token, selected.id);
-          const names = await load(
-            token,
-            rows.map((r) => r.user_id),
-          );
-          if (active) {
+        const selected = data.find((p) => p.id === (requested || selectedId));
+        if (!selected && (requested || selectedId)) {
+          // A cancellation on another device also removes the open request here.
+          setSelection(null);
+          setRequested(null);
+        } else if (selected) {
+          if (selected.role === "ACCEPTED" && selected.chat_open && (requested || selectedRole !== "ACCEPTED")) {
+            const thread = await openPartyChat(token, selected.id);
+            const people = await load(token, thread.party.member_ids);
+            if (active) {
+              setChat(thread);
+              setNames(people);
+              setSelection(null);
+              setRequested(null);
+            }
+          } else if (selected.role === "HOST") {
+            const rows = await listJoinRequests(token, selected.id);
+            const people = await load(token, rows.map((r) => r.user_id));
+            if (active) {
+              setSelection(selected);
+              setRequests(rows);
+              setNames(people);
+              setRequested(null);
+            }
+          } else if (active) {
             setSelection(selected);
-            setRequests(rows);
-            setNames(names);
+            setRequested(null);
           }
         }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Please try again.");
       } finally {
-        if (active) setBusy(false);
+        if (active) {
+          setLoading(false);
+          timer = setTimeout(() => void update(), connected ? 30000 : 5000);
+        }
       }
     }
     void update();
-    const timer = window.setInterval(update, connected ? 30000 : 5000);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [token, partyRevision, selectedId, connected]);
+  }, [token, partyRevision, selectedId, selectedRole, requested, connected]);
 
   const listingId = chat?.party.id;
   useEffect(() => {
@@ -156,6 +179,7 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
 
   async function openChat(party: Party) {
     const thread = await openPartyChat(token, party.id);
+    setNames(await load(token, thread.party.member_ids));
     setChat(thread);
     setSelection(null);
   }
@@ -199,6 +223,26 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
             }}
           />
         </>
+      ) : selection && selection.role !== "HOST" ? (
+        <>
+          <div className="message-section-heading">
+            <button type="button" className="message-secondary" onClick={() => setSelection(null)}>Back</button>
+            <h2>{selection.title}</h2>
+          </div>
+          <p role="status">{!selection.active && !selection.chat_open ? "This activity is closed." : {
+            PENDING: "Your request is pending. The chat opens when the host accepts you.",
+            WAITLISTED: "You’re on the waitlist. The host chooses a guest when a spot opens.",
+            ACCEPTED: "You’re accepted. Open your party chat.",
+            DECLINED: "The host declined this request.",
+          }[selection.role]}</p>
+          {selection.chat_open && <button type="button" disabled={busy} onClick={() => void run(() => openChat(selection))}>Open party chat</button>}
+          {selection.request_id && selection.role !== "DECLINED" && <button type="button" className="message-secondary" disabled={busy} onClick={() => void run(async () => {
+            await leaveParty(token, selection.id, selection.request_id!);
+            setSelection(null);
+            setParties(await listParties(token));
+            refresh();
+          })}>{selection.role === "ACCEPTED" ? "Leave party" : "Cancel request"}</button>}
+        </>
       ) : selection ? (
         <>
           <div className="message-section-heading">
@@ -209,7 +253,8 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
             <span>{selection.spots_left} guest spots left</span>
           </div>
           <h2>Join requests</h2>
-          {requests.some((r) => r.status === "WAITLISTED") && (
+          {!selection.active && <p role="status">This activity is closed to new guests.</p>}
+          {selection.active && requests.some((r) => r.status === "WAITLISTED") && (
             <p>
               {selection.spots_left
                 ? "Choose any waiting guest to fill a spot."
@@ -250,6 +295,12 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
               Open party chat
             </button>
           )}
+          {selection.active && <button className="message-secondary" type="button" disabled={busy} onClick={() => void run(async () => {
+            if (!window.confirm("Close this post to new requests? Accepted guests keep their chat history.")) return;
+            await closeDiscoveryListing(token, selection.id);
+            setSelection({ ...selection, active: false });
+            refresh();
+          })}>Close post</button>}
         </>
       ) : (
         <>
@@ -264,8 +315,8 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
               Refresh
             </button>
           </div>
-          {busy && parties.length === 0 && <p>Loading parties…</p>}
-          {!busy && parties.length === 0 && <p>Post an activity or request to join one in Discover.</p>}
+          {loading && parties.length === 0 && <p>Loading parties…</p>}
+          {!loading && parties.length === 0 && <p>Post an activity or request to join one in Discover.</p>}
           {[...parties]
             .sort((a, b) =>
               (summaries.get(b.id)?.last_message?.created_at || "").localeCompare(
@@ -287,6 +338,7 @@ export function PartyInbox({ token, userId }: { token: string; userId: string })
                     </small>
                   </div>
                   <div className="message-actions">
+                    {party.role !== "HOST" && !party.chat_open && <button type="button" className="message-secondary" onClick={() => setSelection(party)}>View request</button>}
                     {party.request_id && party.role !== "DECLINED" && (
                       <button
                         type="button"

@@ -14,17 +14,17 @@ Once you accept the first guest, everyone on the approved list shares one chat. 
 
 ## From an open spot to a group chat
 
-1. **Host a game.** Choose **Post → Activity**, enter *Pickup basketball* at *Rec Center*, pick **Now**, and leave two guest spots. Your post appears on your profile.
-2. **Find a game.** A second person opens **Home**, selects **Activities**, searches for *basketball*, and chooses **Request to join**. If Home was already open, refresh the feed or change a filter.
-3. **Choose the guests.** The host opens **Messages → Parties**, selects the game, and accepts a request. Only the host and accepted guests can open the chat.
+1. **Host a game.** Choose **Post → Activity**, enter *Pickup basketball* at *Rec Center*, pick **Now**, and leave one guest spot. Allow location access or enter coordinates under **Set location manually**. Posting opens the game's requests. You can return from your profile or **Messages → Parties → Requests**.
+2. **Find a game.** A second person opens **Home**, selects **Activities**, searches for *basketball*, and chooses **Request to join**. The app opens the request status in **Messages → Parties**.
+3. **Choose the guest.** The host accepts the request. If the guest is viewing that request, the shared chat opens automatically. If they are elsewhere, the chat is available in **Messages → Parties**.
 4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. The inbox shows the latest message and an unread count. Open the chat to see how many others are online and whether your message was delivered or read.
-5. **Fill a cancellation.** A full game stays in Discover with **Join waitlist**. When a guest leaves, the host picks someone from **Messages → Parties → Requests**. Nobody joins automatically.
+5. **Fill a cancellation.** A third person chooses **Join waitlist** on the full game. When the guest leaves, they lose chat access and the host can accept a replacement into the same chat. **Close post** stops new requests and approvals while preserving chat for current members.
 
 For a one-on-one conversation, search for a username in **Messages** and send a friend request. Once the other person accepts, either friend can open the chat.
 
 > **Current web build**
 >
-> The feed supports time, category, and text filters. The web client uses the public feed, so it can include your own posts and does not filter by distance. The map is illustrative. Communities and Notifications are navigation previews.
+> Home filters by time, category and text. Signed-in users see their own posts on Profile and other people's posts on Home. Home refreshes on focus and every 30 seconds while open. The web feed does not filter by distance. The map is illustrative. Communities and Notifications are navigation previews.
 
 ## Try the demo
 
@@ -111,7 +111,7 @@ From the repository root, migrate each service.
 ```sh
 for service in account discovery social messaging
 do
-  .venv/bin/python "services/$service/manage.py" migrate || break
+  (cd "services/$service" && ../../.venv/bin/python manage.py migrate) || break
 done
 ```
 
@@ -120,13 +120,13 @@ Run each line in a **separate terminal** from the repository root. Skip the firs
 ```sh
 redis-server --bind 127.0.0.1 --port 6379
 .venv/bin/python services/account/manage.py runserver 127.0.0.1:8010
-.venv/bin/python services/discovery/manage.py runserver 127.0.0.1:8011
+(cd services/discovery && ../../.venv/bin/python manage.py runserver 127.0.0.1:8011)
 .venv/bin/python services/social/manage.py runserver 127.0.0.1:8013
 (cd services/messaging && ../../.venv/bin/python -m uvicorn config.asgi:application --host 127.0.0.1 --port 8012 --reload)
 npm --prefix frontend run dev
 ```
 
-Open [GO Available](http://127.0.0.1:5173/) in two separate browser profiles. Sign in with different accounts and try the [pickup game walkthrough](#from-an-open-spot-to-a-group-chat). Each backend exposes `/api/v1/health` for process health and `/api/v1/ready` for database connectivity.
+Open [GO Available](http://127.0.0.1:5173/) in separate browser profiles. Use two accounts for the [pickup game walkthrough](#from-an-open-spot-to-a-group-chat) and a third for the waitlist. Each backend exposes `/api/v1/health` for process health and `/api/v1/ready` for database connectivity.
 
 </details>
 
@@ -150,7 +150,7 @@ The React and TypeScript client calls four Django REST Framework services. Each 
 <summary><strong>Follow a post through the code</strong></summary>
 
 1. [PostPage](frontend/src/pages/PostPage.tsx) collects the activity details. The [Discovery client](frontend/src/lib/discovery.ts) sends `POST /api/v1/discovery/listings`.
-2. The [listing view](services/discovery/api/views/listings.py) verifies the caller. The [service](services/discovery/api/services/listings.py) runs [validation](services/discovery/api/validation.py) and saves the listing.
+2. The [listing view](services/discovery/api/views/listings.py) checks the signed-in user with Account. The [service](services/discovery/api/services/listings.py) runs [validation](services/discovery/api/validation.py) and saves the listing. Retrying the same submission with its original `Idempotency-Key` returns the saved listing.
 3. Another browser requests `GET /api/v1/discovery/feed`. Discovery keeps full activities visible for waitlisting, filters out closed or expired listings and [formats the response](services/discovery/api/serializers.py).
 4. [DiscoverPage](frontend/src/pages/DiscoverPage.tsx) stores the results in React state and renders a [card](frontend/src/components/DiscoveryCard.tsx) for each match.
 
@@ -166,6 +166,9 @@ With GNU Make and PostgreSQL running locally, use `make check` from the reposito
 | `make backend` | Black, Django checks, WSGI and ASGI imports, migration drift, OpenAPI validation, and tests |
 | `make account`, `make discovery`, `make social`, `make messaging` | One service |
 | `make web` | Client tests, TypeScript checks, and Vite build |
+| `.venv/bin/python scripts/check_post_chat.py --browser` | Full local workflow from post to waitlist, shared chat, replacement guest and closure |
+
+The [workflow check](scripts/check_post_chat.py) creates and removes four temporary PostgreSQL databases and uses locally signed test accounts. It needs a role with permission to create databases, a Redis executable on PATH or in `.venv/bin` (or `GOA_TEST_REDIS_URL`), and Chrome. Set `GOA_E2E_ADMIN_DATABASE_URL` to override `postgresql:///postgres` or `GOA_CHROME_PATH` to override the macOS Chrome path. Omit `--browser` for the API checks alone.
 
 Backend checks ignore service `.env` files. The default connection is `postgresql:///postgres`. Django needs permission to create and remove a temporary `test_postgres` database. Use `GOA_CHECK_DATABASE_URL` to select another local test instance.
 

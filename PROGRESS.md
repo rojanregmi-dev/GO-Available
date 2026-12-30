@@ -394,3 +394,14 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - Applied Discovery 0003 and Messaging 0004 locally after backing up both development databases. Local Discovery still uses SQLite. All four readiness probes and the web app responded with 200. A bad token through the web proxy closed with 4401. This checkout has a local Redis executable in `.venv/bin`. After a restart, use `.venv/bin/redis-server --bind 127.0.0.1 --save '' --appendonly no` and the [startup instructions](README.md#run-the-full-app).
 - Understanding to review next time is how concurrent sends get ordered and why online presence alone cannot prove delivery. No new teach-back recorded.
 - Commit status is **not committed**. Next step is to trace one offline send through the pending API and its delivery and read receipts. Repeat the [staging check](docs/HOSTED_PARTY_CHAT.md#staging-check) with hosted Supabase, the production gateway and an iPhone before release.
+
+## Activity posts, waitlists and automatic chat entry
+
+- The preceding live messaging milestone is now committed at `61cd3b0`. The changes below are **not committed** on `feat/live-messaging-waitlist`. Rojan will commit them.
+- Discovery verifies post and location ownership with Account. A request UUID prevents duplicate posts on retry. Capacity edits reconcile pending requests on full activities. The host retains the conversation after the last guest leaves.
+- Posting an activity opens host requests. Requesting a spot opens the guest's status. Approval opens that activity's chat while the guest is viewing the request. The host chooses replacements from the waitlist. Leaving removes chat access. Closing stops new admissions and preserves the members' history.
+- Backed up the local development SQLite database and applied Discovery migration `0004`. All eight posts remained and SQLite reported a clean integrity check. The local app, public feed and all four readiness endpoints returned HTTP 200 through the Vite proxy.
+- `GOA_TEST_REDIS_URL=redis://127.0.0.1:6379/0 make check` passed 45 Account, 31 Discovery, 9 Social, 18 Messaging and 8 web tests. Formatting, migration checks, schema validation, TypeScript and the production web build passed.
+- `.venv/bin/python scripts/check_post_chat.py --browser` passed with a local issuer, four temporary PostgreSQL databases, Redis and three Chrome sessions. Concurrent copies of a post returned one ID. Competing approvals filled only one final spot. A replacement guest saw earlier history and shared a plan. The host closed the post.
+- No new teach-back recorded. Review why a waitlisted guest cannot read history and what changes when the host accepts them.
+- Next step is the [staging check](docs/HOSTED_PARTY_CHAT.md#staging-check) with real Supabase accounts behind the HTTPS gateway. Verify Google sign-in and automatic chat entry there, then repeat on an iPhone build. Local test accounts bypass the Google sign-in screen.

@@ -1,4 +1,7 @@
 import uuid
+import jwt
+from types import SimpleNamespace
+from unittest.mock import patch
 from datetime import timedelta
 
 from django.test import TestCase, override_settings
@@ -58,6 +61,21 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
         self.owner_account = uuid.uuid4()
         self.viewer_auth = uuid.uuid4()
         self.viewer_account = uuid.uuid4()
+        self.accounts = {
+            self.owner_auth: self.owner_account,
+            self.viewer_auth: self.viewer_account,
+        }
+
+        def account(request):
+            subject = uuid.UUID(
+                jwt.decode(
+                    request.headers["Authorization"].split()[1],
+                    options={"verify_signature": False},
+                )["sub"]
+            )
+            return SimpleNamespace(user_id=self.accounts[subject])
+
+        self.enterContext(patch("api.party_identity.get_caller", side_effect=account))
 
     def test_health_and_ready(self):
         health = self.client.get("/api/v1/health")
@@ -219,7 +237,7 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
 
         self.assertEqual(saved.status_code, 200)
         self.assertEqual(loaded.json()["radius_meters"], 3000)
-        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.status_code, 403)
 
     def test_profile_lists_only_that_users_open_posts(self):
         mine = self._create(self.owner_auth, self.owner_account, title="My basketball")
@@ -282,6 +300,7 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
         self.assertIn("/api/v1/discovery/nearby", response.data["paths"])
 
     def _create(self, supabase_user_id, user_id, **overrides):
+        self.accounts[supabase_user_id] = user_id
         response = self.client.post(
             "/api/v1/discovery/listings",
             listing_payload(user_id, **overrides),
@@ -290,3 +309,64 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
         )
         self.assertEqual(response.status_code, 201, response.json())
         return response.json()
+
+    def test_creation_cannot_claim_someone_elses_account(self):
+        headers = {"HTTP_AUTHORIZATION": authorization_header_for(self.owner_auth)}
+        response = self.client.post(
+            "/api/v1/discovery/listings",
+            listing_payload(self.viewer_account),
+            format="json",
+            **headers,
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Listing.objects.exists())
+        payload = listing_payload(self.owner_account)
+        payload.pop("user_id")
+        payload.pop("filled_count")
+        created = self.client.post(
+            "/api/v1/discovery/listings", payload, format="json", **headers
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["user_id"], str(self.owner_account))
+        self.assertEqual(created.json()["spots_left"], payload["capacity"])
+
+    def test_post_retry_is_safe_and_different_content_is_a_conflict(self):
+        headers = {
+            "HTTP_AUTHORIZATION": authorization_header_for(self.owner_auth),
+            "HTTP_IDEMPOTENCY_KEY": str(uuid.uuid4()),
+        }
+        data = listing_payload(self.owner_account)
+        url = "/api/v1/discovery/listings"
+        first = self.client.post(url, data, format="json", **headers)
+        repeat = self.client.post(url, data, format="json", **headers)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(repeat.status_code, 201)
+        self.assertEqual(first.json(), repeat.json())
+        changed = self.client.post(
+            url, {**data, "title": "Different"}, format="json", **headers
+        )
+        self.assertEqual(changed.status_code, 409)
+        self.assertEqual(Listing.objects.count(), 1)
+        # A retry returns the saved post even if its activity has since expired.
+        Listing.objects.update(ends_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(
+            self.client.post(url, data, format="json", **headers).status_code, 201
+        )
+
+    def test_invalid_calendar_date_returns_validation_error(self):
+        headers = {"HTTP_AUTHORIZATION": authorization_header_for(self.owner_auth)}
+        for changes in (
+            {"starts_at": "2026-02-31T12:00:00Z"},
+            {"mode": []},
+            {"title": "Bad\x00title"},
+            {"note": "Bad\x00note"},
+            {"latitude": 10**400},
+        ):
+            with self.subTest(changes=changes):
+                response = self.client.post(
+                    "/api/v1/discovery/listings",
+                    listing_payload(self.owner_account, **changes),
+                    format="json",
+                    **headers,
+                )
+                self.assertEqual(response.status_code, 400)

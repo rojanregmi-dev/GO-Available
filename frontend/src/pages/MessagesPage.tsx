@@ -11,24 +11,25 @@ import { Chat } from "../components/Chat";
 
 type Identity = { token: string; userId: string };
 
-export function MessagesPage({ token, userId }: { token: string | null; userId: string | null }) {
+export function MessagesPage({ token, userId, initialPartyId }: { token: string | null; userId: string | null; initialPartyId?: string | null }) {
   if (!token) return <section className="dashboard-section message-panel"><h1>Messages</h1><p><a href="/">Sign in</a> to chat with friends.</p></section>;
   if (!userId) return <section className="dashboard-section message-panel"><h1>Messages</h1><p>Your GO account is needed to open Messages.</p></section>;
-  return <MessageTabs key={userId} token={token} userId={userId} />;
+  return <MessageTabs key={userId} token={token} userId={userId} initialPartyId={initialPartyId} />;
 }
 
-function MessageTabs({ token, userId }: Identity) {
+function MessageTabs({ token, userId, initialPartyId }: Identity & { initialPartyId?: string | null }) {
   const { threads, connected } = useContext(LiveInbox);
   const total = (groups: boolean) => threads.reduce((count,t) => count + (Boolean(t.listing_id) === groups ? t.unread : 0),0);
   const badge = (groups: boolean) => total(groups) > 0 ? <b className="chat-count">{total(groups)}</b> : null;
-  const [parties, setParties] = useState(false);
+  const [parties, setParties] = useState(Boolean(initialPartyId));
+  const [target, setTarget] = useState(initialPartyId);
   return <>
     <div className="message-tab-bar" role="group" aria-label="Message type">
-      <button type="button" aria-pressed={!parties} onClick={() => setParties(false)}>Direct messages {badge(false)}</button>
+      <button type="button" aria-pressed={!parties} onClick={() => { setTarget(null); setParties(false); }}>Direct messages {badge(false)}</button>
       <button type="button" aria-pressed={parties} onClick={() => setParties(true)}>Parties {badge(true)}</button>
       <small className="live-status">{connected ? "Live" : "Checking for updates"}</small>
     </div>
-    {parties ? <PartyInbox token={token} userId={userId} /> : <Inbox token={token} userId={userId} />}
+    {parties ? <PartyInbox token={token} userId={userId} initialPartyId={target} /> : <Inbox token={token} userId={userId} />}
   </>;
 }
 

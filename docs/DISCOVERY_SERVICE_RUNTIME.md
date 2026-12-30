@@ -40,7 +40,13 @@ Open `http://127.0.0.1:5173/?preview=discover`.
 - `GET` or `PATCH /api/v1/discovery/listings/<id>`
 - `POST /api/v1/discovery/listings/<id>/close`
 
-Feed and shared listing reads are public. The current web feed sends time, search, and category filters without a viewer token or coordinates. It can include the viewer’s own posts and does not restrict distance. Authenticated feed requests exclude the viewer’s own posts. Creating a listing, closing it, and saving a location require `Authorization: Bearer <supabase jwt>`. The first write binds that sign-in to one GO `user_id`.
+Feed and shared listing reads are public. The web feed sends time, search and category filters. It also sends the viewer’s token when signed in so Discovery can exclude the viewer's own posts. It does not send a radius or coordinates.
+
+Use `Authorization: Bearer <supabase jwt>` for writes. For listing creation and location updates, Discovery resolves the GO account through Account's `/api/v1/account/me`. The client may omit `user_id`. A mismatched ID returns `403`. The first write binds the sign-in to that GO account.
+
+For each new post, send a UUID in `Idempotency-Key`. Retry with the same UUID and JSON values, including the original timestamps and coordinates. Discovery returns the existing listing with `201` even if it has since expired. Changed content with the same key returns `409`. An invalid key returns `400`. Clients that omit the header create a new listing on each valid submission. Omitted `filled_count` defaults to zero.
+
+Apply Discovery migration `0004` before starting this version. It preserves existing listings, creates missing admission records for accepted guests and moves pending requests on full activities to the waitlist. A host retains chat history even after the last guest leaves.
 
 Pass `timezone` as an IANA name such as `America/Chicago` so Today and Tonight follow the viewer's clock. Without it, Discovery uses UTC.
 

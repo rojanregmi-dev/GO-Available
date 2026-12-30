@@ -36,6 +36,8 @@ class Listing(models.Model):
         MEET = "MEET"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    client_post_id = models.UUIDField(null=True, editable=False)
+    create_fingerprint = models.CharField(max_length=64, blank=True, editable=False)
     user_id = models.UUIDField()
     supabase_user_id = models.UUIDField()
     title = models.CharField(max_length=80)
@@ -55,6 +57,12 @@ class Listing(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["supabase_user_id", "client_post_id"],
+                name="discovery_unique_client_post",
+            )
+        ]
         indexes = [
             models.Index(fields=["ends_at", "closed_at"]),
             models.Index(fields=["mode", "starts_at"]),

@@ -32,6 +32,7 @@ export async function fetchDiscoveryFeed(input: {
   period: string;
   query: string;
   signal: AbortSignal;
+  token?: string | null;
 }) {
   const params = new URLSearchParams({
     period: input.period,
@@ -41,6 +42,7 @@ export async function fetchDiscoveryFeed(input: {
   if (input.query.trim()) params.set("q", input.query.trim());
   const response = await fetch(`${discoveryApiBase()}/api/v1/discovery/feed?${params}`, {
     signal: input.signal,
+    headers: input.token ? { Authorization: `Bearer ${input.token}` } : undefined,
   });
   if (!response.ok) {
     throw new Error(`Discovery feed returned ${response.status}`);
@@ -75,10 +77,12 @@ export async function createDiscoveryListing(
     ends_at: string;
     capacity?: number;
   },
+  clientPostId?: string,
 ) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if ("token" in auth) headers.Authorization = `Bearer ${auth.token}`;
   else headers["X-Supabase-User-Id"] = auth.devUserId;
+  if (clientPostId) headers["Idempotency-Key"] = clientPostId;
   const response = await fetch(`${discoveryApiBase()}/api/v1/discovery/listings`, {
     method: "POST",
     headers,
@@ -88,5 +92,13 @@ export async function createDiscoveryListing(
     const payload = await response.json().catch(() => null) as { detail?: string } | null;
     throw new Error(payload?.detail || "Could not create this post.");
   }
+  return (await response.json()) as DiscoveryListing;
+}
+
+export async function closeDiscoveryListing(token: string, listingId: string) {
+  const response = await fetch(`${discoveryApiBase()}/api/v1/discovery/listings/${listingId}/close`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error("This post could not be closed. Try again.");
   return (await response.json()) as DiscoveryListing;
 }

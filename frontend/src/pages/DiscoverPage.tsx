@@ -6,8 +6,16 @@ import { LiveInbox } from "../hooks/useLiveInbox";
 import { listParties, requestToJoin, type PartyRole } from "../lib/parties";
 import { feedTabLabel, type FeedMode } from "../lib/labels";
 
-export function DiscoverPage({ revision = 0, token, userId, active = true }: { active?: boolean; revision?: number; token?: string | null; userId?: string | null }) {
+export function DiscoverPage({ revision = 0, token, userId, active = true, onParty }: { active?: boolean; revision?: number; token?: string | null; userId?: string | null; onParty?: (id: string) => void }) {
   const { partyRevision } = useContext(LiveInbox);
+  const [feedRevision, setFeedRevision] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const refresh = () => setFeedRevision((value) => value + 1);
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [active]);
   const [roles, setRoles] = useState<Record<string, PartyRole>>({});
   useEffect(() => {
     if (!token || !userId || !active) return;
@@ -16,7 +24,7 @@ export function DiscoverPage({ revision = 0, token, userId, active = true }: { a
       if (current) setRoles(Object.fromEntries(rows.map((party) => [party.id, party.role])));
     }).catch(() => {});
     return () => { current = false; };
-  }, [token, userId, active, partyRevision]);
+  }, [token, userId, active, partyRevision, revision, feedRevision]);
 
   const [view, setView] = useState<"list" | "map">("list");
   const [feedMode, setFeedMode] = useState<FeedMode>("ALL");
@@ -32,7 +40,7 @@ export function DiscoverPage({ revision = 0, token, userId, active = true }: { a
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoadState("loading");
-      fetchDiscoveryFeed({ mode: feedMode, period: timeFilter, query: search, signal: controller.signal })
+      fetchDiscoveryFeed({ mode: feedMode, period: timeFilter, query: search, signal: controller.signal, token })
         .then((nextItems) => {
           setItems(nextItems);
           setSelectedId((current) => nextItems.some((item) => item.id === current) ? current : nextItems[0]?.id ?? "");
@@ -48,7 +56,7 @@ export function DiscoverPage({ revision = 0, token, userId, active = true }: { a
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [feedMode, timeFilter, search, revision, partyRevision, active]);
+  }, [feedMode, timeFilter, search, revision, partyRevision, active, token, feedRevision]);
 
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
 
@@ -58,7 +66,7 @@ export function DiscoverPage({ revision = 0, token, userId, active = true }: { a
         onSave={() => setSavedIds((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])}
         join={item.mode === "ACTIVITY" && token && userId && userId !== item.user_id
           ? <JoinParty token={token} listingId={item.id} full={item.spots_left === 0}
-              role={roles[item.id]} onChange={(role) => setRoles((old) => ({ ...old, [item.id]: role }))} /> : null}
+              role={roles[item.id]} onChange={(role) => setRoles((old) => ({ ...old, [item.id]: role }))} onParty={() => onParty?.(item.id)} /> : null}
       />
     );
   }
@@ -148,8 +156,8 @@ const joinLabels = {
   HOST: "Hosting",
 };
 
-function JoinParty({ token, listingId, full, role, onChange }: {
-  token: string; listingId: string; full: boolean; role?: PartyRole; onChange: (role: PartyRole) => void;
+function JoinParty({ token, listingId, full, role, onChange, onParty }: {
+  token: string; listingId: string; full: boolean; role?: PartyRole; onChange: (role: PartyRole) => void; onParty: () => void;
 }) {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -159,6 +167,7 @@ function JoinParty({ token, listingId, full, role, onChange }: {
     try {
       const item = await requestToJoin(token, listingId);
       onChange(item.status);
+      onParty();
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not send your request.");
     } finally {
@@ -168,5 +177,6 @@ function JoinParty({ token, listingId, full, role, onChange }: {
   return <div className="party-join">
     {!role && !busy && <button type="button" onClick={() => void join()}>{full ? "Join waitlist" : "Request to join"}</button>}
     <span role="status">{role ? joinLabels[role] : status || (busy ? "Sending…" : "")}</span>
+    {role && <button type="button" onClick={onParty}>{role === "ACCEPTED" ? "Open chat" : "View request"}</button>}
   </div>;
 }

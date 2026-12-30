@@ -18,6 +18,7 @@ const sectionTitles: Record<"communities" | "notifications", string> = {
 
 export function Dashboard({ session }: { session: Session | null }) {
   const [tab, setTab] = useState<Tab>("go");
+  const [partyTarget, setPartyTarget] = useState<string | null>(null);
   const user = session?.user;
   const token = session?.access_token ?? null;
   const [account, setAccount] = useState<GoAccount | null>(null);
@@ -48,6 +49,12 @@ export function Dashboard({ session }: { session: Session | null }) {
   const profileUserId = account?.user_id ?? preview.userId;
   const displayName = account?.display_name || (typeof user?.user_metadata.display_name === "string" ? user.user_metadata.display_name : "") || "You";
 
+  function showParty(id: string) {
+    setPartyTarget(id);
+    setTab("inbox");
+    live.refresh();
+  }
+
   return (
     <LiveInbox.Provider value={live}>
     <div className="dashboard">
@@ -73,15 +80,16 @@ export function Dashboard({ session }: { session: Session | null }) {
       </header>
       {signOutError && <p className="dashboard-auth-error" role="alert">Couldn’t sign out. Try again.</p>}
       <main className="dashboard-content">
-        <div hidden={tab !== "go"}><DiscoverPage active={tab === "go"} revision={revision} token={token} userId={account?.user_id} /></div>
+        <div hidden={tab !== "go"}><DiscoverPage active={tab === "go"} revision={revision} token={token} userId={account?.user_id} onParty={showParty} /></div>
         {tab === "available" && (
           <PostPage
             token={token}
             email={user?.email ?? ""}
             displayName={displayName === "You" ? "" : displayName}
-            onPosted={() => {
+            onPosted={(listing) => {
               setRevision((value) => value + 1);
-              setTab("profile");
+              if (listing.mode === "ACTIVITY" && token) showParty(listing.id);
+              else setTab("profile");
             }}
           />
         )}
@@ -93,11 +101,13 @@ export function Dashboard({ session }: { session: Session | null }) {
             revision={revision}
             signedIn
             onCreate={() => setTab("available")}
+            token={token}
+            onParty={showParty}
           />
           {account && <p>Your username is <strong>@{account.username}</strong></p>}
           </>
         )}
-        {tab === "inbox" && <MessagesPage token={token} userId={account?.user_id ?? null} />}
+        {tab === "inbox" && <MessagesPage key={partyTarget} token={token} userId={account?.user_id ?? null} initialPartyId={partyTarget} />}
         {(tab === "communities" || tab === "notifications") && (
           <section className="dashboard-section">
             <h1>{sectionTitles[tab]}</h1>
@@ -106,7 +116,11 @@ export function Dashboard({ session }: { session: Session | null }) {
           </section>
         )}
       </main>
-      <BottomNavigation tab={tab} setTab={setTab} unread={live.threads.reduce((n,t) => n+t.unread,0)} />
+      <BottomNavigation tab={tab} setTab={(next) => {
+        setPartyTarget(null);
+        if (next === "go") setRevision((value) => value + 1);
+        setTab(next);
+      }} unread={live.threads.reduce((n,t) => n+t.unread,0)} />
     </div>
     </LiveInbox.Provider>
   );

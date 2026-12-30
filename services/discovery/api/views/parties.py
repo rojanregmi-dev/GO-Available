@@ -95,7 +95,11 @@ def _party(listing, role, member_ids=None):
             else None
         ),
         "chat_open": role in ("HOST", Status.ACCEPTED)
-        and (len(member_ids) > 1 if member_ids is not None else listing.has_guests),
+        and (
+            len(member_ids) > 1 or listing.admissions.exists()
+            if member_ids is not None
+            else listing.has_guests or listing.has_history
+        ),
     }
     if member_ids is not None:
         result["member_ids"] = member_ids
@@ -131,6 +135,7 @@ def parties(request):
             | Q(join_requests__user_id=identity[0])
         )
         .annotate(
+            has_history=Exists(Admission.objects.filter(listing_id=OuterRef("pk"))),
             has_guests=Exists(
                 JoinRequest.objects.filter(
                     listing_id=OuterRef("pk"), status=Status.ACCEPTED

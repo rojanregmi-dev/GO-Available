@@ -21,14 +21,16 @@ const account = await vite.ssrLoadModule("/src/lib/account.ts");
 const social = await vite.ssrLoadModule("/src/lib/social.ts");
 const messaging = await vite.ssrLoadModule("/src/lib/messaging.ts");
 const parties = await vite.ssrLoadModule("/src/lib/parties.ts");
+const discovery = await vite.ssrLoadModule("/src/lib/discovery.ts");
 
 function mockRequests(t, respond) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    const { method = "GET", headers, body } = options;
+    const { method = "GET", body } = options;
+    const headers = new Headers(options.headers);
     assert.equal(headers.get("Authorization"), "Bearer test");
     if (body) assert.equal(headers.get("Content-Type"), "application/json");
-    calls.push({ url, method, data: body && JSON.parse(body) });
+    calls.push({ url, method, headers, data: body && JSON.parse(body) });
     return respond();
   });
   return calls;
@@ -63,6 +65,24 @@ test("Social owns friendship decisions and blocks, including empty responses", a
     ["DELETE", "/social-api/api/v1/social/blocks/peer"],
   ]);
   assert.deepEqual(calls[0].data, { accept: true });
+});
+
+test("signed-in Discovery requests preserve post retries and identify the feed viewer", async (t) => {
+  const calls = mockRequests(t, () => Response.json({ id: "game" }));
+  const key = "e82c4105-ba4d-44d0-b757-f87a6f58740c";
+  const body = { user_id: "host", title: "Basketball", mode: "ACTIVITY", capacity: 7 };
+  for (let i = 0; i < 2; i++) {
+    const saved = await discovery.createDiscoveryListing({ token: "test" }, body, key);
+    assert.equal(saved.id, "game");
+    assert.equal(calls[i].headers.get("Idempotency-Key"), key);
+    assert.deepEqual(calls[i].data, { ...body, filled_count: 0 });
+  }
+  await discovery.fetchDiscoveryFeed({
+    token: "test", mode: "ALL", period: "NOW", query: "", signal: new AbortController().signal,
+  });
+  assert.equal(calls[2].method, "GET");
+  assert.equal(calls[2].url.split("?")[0], "/discovery-api/api/v1/discovery/feed");
+  assert.equal(calls[2].headers.has("Idempotency-Key"), false);
 });
 
 test("party requests go to Discovery and chat goes to Messaging", async (t) => {

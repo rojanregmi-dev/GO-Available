@@ -20,6 +20,8 @@ The hosted web gateway should forward `/account-api/*`, `/discovery-api/*`, `/so
 
 ## Party API sequence
 
+Forward the `Idempotency-Key` request header through the gateway. Web and iOS clients should generate one UUID per submission and reuse the original [post data and key](DISCOVERY_SERVICE_RUNTIME.md#api) on retry. Account supplies the host identity. A guest count of seven means seven guests plus the host.
+
 | Action | Method and service path |
 | --- | --- |
 | Create a party | `POST /api/v1/discovery/listings` with `mode: "ACTIVITY"` and `capacity` set to the number of guest spots |
@@ -31,15 +33,18 @@ The hosted web gateway should forward `/account-api/*`, `/discovery-api/*`, `/so
 | Open the shared chat | `POST /api/v1/messaging/parties/<listing_id>/conversation` |
 | Read or send messages | `GET/POST /api/v1/messaging/conversations/<conversation_id>/messages` |
 | Share a plan | `POST /api/v1/messaging/conversations/<conversation_id>/plans` |
+| Close the post as host | `POST /api/v1/discovery/listings/<listing_id>/close` |
+
+On the web, posting an activity opens its request manager. Requesting a spot opens the guest's status screen. On a party update or a polling refresh, look up the same listing in the party list. If the guest is viewing that request and the response has `role=ACCEPTED` and `chat_open=true`, open the shared conversation. Guests elsewhere can open it later from **Messages → Parties**. Returning to the party list or another chat does not trigger a redirect.
 
 Open-chat returns the shared conversation ID and party metadata, including member IDs, time, and place. Render the welcome card from that response. Request history with `limit` and an optional `before` cursor. Reuse `client_message_id` when retrying the same text or plan. Pending, waitlisted and declined users receive `404` for party chat. Full activities accept waitlist requests and return `409` for approvals until a spot opens. Leaving revokes access and frees the spot. Only the host can choose a replacement. Closed and expired parties reject new requests and approvals with `409`. Existing members can continue using their chat after the event. Direct-message blocks apply to direct chat. Party access follows the host's approval list.
 
 ## Staging check
 
 1. Check all four readiness probes over the actual gateway and confirm that an unsigned private request returns `401`.
-2. In two isolated browser sessions with staging Supabase accounts, host a seven-guest activity, request to join, and confirm that the guest cannot open the chat until the host accepts.
-3. Open **Messages → Parties** in both sessions. Confirm the welcome card and shared history, send a text from the host, and reply with a plan from the guest.
-4. Check that a pending or declined account receives `404` for the conversation. Approve the final spot with two competing requests and confirm that one gets `409`.
+2. In two isolated browser sessions with staging Supabase accounts, host a one-guest activity. Confirm the host sees its requests. Request to join as the guest and confirm that the pending guest cannot open the chat.
+3. Leave the guest on the request screen and accept as the host. Confirm automatic entry on the guest's screen. Open the chat as host, confirm the welcome card, send a text and reply with a plan from the guest.
+4. On a separate one-spot activity, confirm a pending or declined account receives `404` for the conversation. Approve two competing pending requests concurrently and confirm that one gets `409`.
 5. Confirm a full game stays visible. Have a third account join the waitlist, let one guest leave and check that the host must explicitly accept the replacement. Verify one join announcement and denied access for the departed guest.
 6. Close a recipient’s tabs, send a message and sign back in. Check the preview, unread count and delivery confirmation. Open the chat and check the read confirmation.
 7. Repeat the join, read, and send checks from an iPhone build using the staging URL. Verify session refresh, HTTPS trust, and the sign-in callback on device before release.

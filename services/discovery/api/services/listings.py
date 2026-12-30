@@ -1,13 +1,17 @@
 from datetime import timedelta, timezone as datetime_timezone
+import hashlib
+import json
+import math
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 
 from api.clock import now as clock_now
 from api.geo import bounding_box, haversine_meters
 from api.models import DiscoveryIdentity, Listing, ViewerLocation
+from api.party_events import notify_party
 from api.validation import (
     MODES,
     ListingError,
@@ -21,27 +25,21 @@ PERIODS = {"NOW", "TODAY", "TONIGHT", "THIS_WEEK"}
 
 
 def bind_identity(supabase_user_id, user_id):
-    existing = DiscoveryIdentity.objects.filter(
-        supabase_user_id=supabase_user_id
-    ).first()
-    if existing:
-        if existing.user_id != user_id:
-            raise ListingError(
-                "This sign-in is already linked to a different GO account.",
-                status_code=409,
+    try:
+        with transaction.atomic():
+            existing, _ = DiscoveryIdentity.objects.get_or_create(
+                supabase_user_id=supabase_user_id, defaults={"user_id": user_id}
             )
-        return existing
-
-    taken = DiscoveryIdentity.objects.filter(user_id=user_id).exists()
-    if taken:
+    except IntegrityError as exc:
         raise ListingError(
             "This GO account is already linked to another sign-in.",
             status_code=409,
+        ) from exc
+    if existing.user_id != user_id:
+        raise ListingError(
+            "This sign-in is already linked to a different GO account.", status_code=409
         )
-    return DiscoveryIdentity.objects.create(
-        supabase_user_id=supabase_user_id,
-        user_id=user_id,
-    )
+    return existing
 
 
 def save_location(supabase_user_id, payload):
@@ -69,10 +67,47 @@ def get_location(supabase_user_id):
     return location
 
 
-def create_listing(supabase_user_id, payload):
+@transaction.atomic
+def create_listing(supabase_user_id, payload, *, client_post_id=None):
+    try:
+        fingerprint = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+    except (TypeError, ValueError) as exc:
+        raise ListingError("Request body must contain valid JSON values.") from exc
+    if client_post_id is not None:
+        prior = Listing.objects.filter(
+            supabase_user_id=supabase_user_id, client_post_id=client_post_id
+        ).first()
+        if prior is not None:
+            return _same_post(prior, fingerprint)
     fields = listing_fields(payload, partial=False)
     bind_identity(supabase_user_id, fields["user_id"])
-    return Listing.objects.create(supabase_user_id=supabase_user_id, **fields)
+    try:
+        with transaction.atomic():
+            return Listing.objects.create(
+                supabase_user_id=supabase_user_id,
+                client_post_id=client_post_id,
+                create_fingerprint=fingerprint,
+                **fields,
+            )
+    except IntegrityError:
+        if client_post_id is None:
+            raise
+        return _same_post(
+            Listing.objects.get(
+                supabase_user_id=supabase_user_id, client_post_id=client_post_id
+            ),
+            fingerprint,
+        )
+
+
+def _same_post(listing, fingerprint):
+    if listing.create_fingerprint != fingerprint:
+        raise ListingError(
+            "This post request ID was already used with different content.", 409
+        )
+    return listing
 
 
 @transaction.atomic
@@ -82,9 +117,12 @@ def update_listing(supabase_user_id, listing_id, payload):
     if "user_id" in fields and fields["user_id"] != listing.user_id:
         raise ListingError("user_id cannot change.", status_code=400)
     fields.pop("user_id", None)
-    if listing.join_requests.exists() and (
+    changes_roster = (
         fields.get("filled_count", listing.filled_count) != listing.filled_count
         or fields.get("mode", listing.mode) != listing.mode
+    )
+    if changes_roster and (
+        listing.join_requests.exists() or listing.admissions.exists()
     ):
         raise ListingError(
             "Guest count and activity type are fixed after requests arrive."
@@ -92,6 +130,9 @@ def update_listing(supabase_user_id, listing_id, payload):
     for name, value in fields.items():
         setattr(listing, name, value)
     listing.save()
+    if listing.filled_count >= listing.capacity:
+        listing.join_requests.filter(status="PENDING").update(status="WAITLISTED")
+    notify_party(listing)
     return listing
 
 
@@ -101,6 +142,7 @@ def close_listing(supabase_user_id, listing_id):
     if listing.closed_at is None:
         listing.closed_at = clock_now()
         listing.save(update_fields=["closed_at", "updated_at"])
+        notify_party(listing)
     return listing
 
 
@@ -138,8 +180,17 @@ def list_feed(
         raise ListingError("period must be NOW, TODAY, TONIGHT, or THIS_WEEK.")
     if (latitude is None) != (longitude is None):
         raise ListingError("latitude and longitude must be provided together.")
+    if latitude is not None and (
+        not math.isfinite(latitude)
+        or not -90 <= latitude <= 90
+        or not math.isfinite(longitude)
+        or not -180 <= longitude <= 180
+    ):
+        raise ListingError("Coordinates must be finite values within valid ranges.")
     if radius_meters is not None and (latitude is None or longitude is None):
         raise ListingError("radius_meters requires latitude and longitude.")
+    if radius_meters is not None:
+        required_radius(radius_meters)
 
     current = clock_now()
     zone = zone or datetime_timezone.utc
