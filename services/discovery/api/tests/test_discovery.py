@@ -370,3 +370,32 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
                     **headers,
                 )
                 self.assertEqual(response.status_code, 400)
+
+    @override_settings(DISCOVERY_FEED_LIMIT=1)
+    def test_nearest_result_is_selected_before_page_limit_across_date_line(self):
+        from api.services.listings import list_feed
+
+        now = timezone.now()
+        values = listing_payload(
+            uuid.uuid4(),
+            latitude=0.0,
+            longitude=179.98,
+            starts_at=now - timedelta(hours=1),
+            ends_at=now + timedelta(hours=1),
+        )
+        Listing.objects.bulk_create(
+            [Listing(supabase_user_id=uuid.uuid4(), **values) for _ in range(201)]
+        )
+        closest = Listing.objects.create(
+            supabase_user_id=uuid.uuid4(),
+            **{
+                **values,
+                "longitude": -179.999,
+                "starts_at": now - timedelta(minutes=1),
+            },
+        )
+        result = list_feed(
+            period="NOW", latitude=0.0, longitude=179.999, radius_meters=5000
+        )
+        self.assertEqual(result[0][0], closest)
+        self.assertAlmostEqual(result[0][2], 222, delta=2)

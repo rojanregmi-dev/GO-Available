@@ -1,3 +1,4 @@
+import { apiFetch } from "./telemetry";
 import type { FeedMode } from "./labels";
 
 export type DiscoveryPeriod = "NOW" | "TODAY" | "TONIGHT" | "THIS_WEEK";
@@ -40,7 +41,7 @@ export async function fetchDiscoveryFeed(input: {
   });
   if (input.mode !== "ALL") params.set("mode", input.mode);
   if (input.query.trim()) params.set("q", input.query.trim());
-  const response = await fetch(`${discoveryApiBase()}/api/v1/discovery/feed?${params}`, {
+  const response = await apiFetch(`${discoveryApiBase()}/api/v1/discovery/feed?${params}`, {
     signal: input.signal,
     headers: input.token ? { Authorization: `Bearer ${input.token}` } : undefined,
   });
@@ -54,7 +55,7 @@ export async function fetchProfileListings(userId: string, signal?: AbortSignal)
   const params = new URLSearchParams({
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
-  const response = await fetch(
+  const response = await apiFetch(
     `${discoveryApiBase()}/api/v1/discovery/profiles/${userId}/listings?${params}`,
     { signal },
   );
@@ -83,7 +84,7 @@ export async function createDiscoveryListing(
   if ("token" in auth) headers.Authorization = `Bearer ${auth.token}`;
   else headers["X-Supabase-User-Id"] = auth.devUserId;
   if (clientPostId) headers["Idempotency-Key"] = clientPostId;
-  const response = await fetch(`${discoveryApiBase()}/api/v1/discovery/listings`, {
+  const response = await apiFetch(`${discoveryApiBase()}/api/v1/discovery/listings`, {
     method: "POST",
     headers,
     body: JSON.stringify({ capacity: 8, ...body, filled_count: 0 }),
@@ -96,7 +97,7 @@ export async function createDiscoveryListing(
 }
 
 export async function closeDiscoveryListing(token: string, listingId: string) {
-  const response = await fetch(`${discoveryApiBase()}/api/v1/discovery/listings/${listingId}/close`, {
+  const response = await apiFetch(`${discoveryApiBase()}/api/v1/discovery/listings/${listingId}/close`, {
     method: "POST", headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) throw new Error("This post could not be closed. Try again.");

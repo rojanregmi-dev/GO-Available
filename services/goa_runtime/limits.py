@@ -13,6 +13,7 @@ from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
 
 from .http import DependencyUnavailable
 from .identity import principal
+from .observability import metric
 
 PROBES = {"/api/v1/health", "/api/v1/ready"}
 WINDOW = """
@@ -64,7 +65,9 @@ class RequestLimit:
         if request.path == "/api/v1/ready" and settings.RATE_LIMIT_REDIS_URL:
             try:
                 store(settings.RATE_LIMIT_REDIS_URL).ping()
+                metric("redis", 1, "g")
             except (RedisError, OSError, ValueError):
+                metric("redis", 0, "g")
                 return JsonResponse(
                     {
                         "status": "unready",

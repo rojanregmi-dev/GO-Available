@@ -57,7 +57,7 @@ Pass `timezone` as an IANA name such as `America/Chicago` so Today and Tonight f
 - `TONIGHT` — later today, from 5:00 PM
 - `THIS_WEEK` — the next seven days, including today
 
-Nearby uses a latitude/longitude bounding box, then a haversine distance check. The default radius is 8 km. No PostGIS extension is required.
+Discovery filters time windows in SQL before pagination. Nearby uses a date-line-aware bounding box and SQL haversine distance, then selects the nearest results. The default radius is 8 km. For PostgreSQL with PostGIS, run [ops/postgis.sql](../ops/postgis.sql) with psql outside a transaction on the Discovery database before setting `DISCOVERY_POSTGIS=true`. It enables the extension and creates a GiST geography index for open listings. Leave the flag unset on standard PostgreSQL or SQLite.
 
 ## Production
 

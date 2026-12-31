@@ -15,6 +15,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from rest_framework.exceptions import APIException
 
+from goa_runtime.observability import metric
 from goa_runtime.limits import retry_after
 from goa_runtime.http import DependencyUnavailable
 from api.conversations.service import conversation_for
@@ -161,6 +162,8 @@ class LiveInbox(AsyncWebsocketConsumer):
             await self.close(code=1013)
 
     async def disconnect(self, code):
+        metric("disconnects")
+        metric("abnormal", int(code not in (1000, 1001)))
         if not hasattr(self, "deadline"):
             return
         self.deadline.cancel()

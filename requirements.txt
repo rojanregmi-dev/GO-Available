@@ -16,6 +16,8 @@ attrs==26.1.0
     #   referencing
 black==26.5.1
     # via -r requirements.in
+certifi==2026.11.20
+    # via sentry-sdk
 cffi==2.1.1
     # via cryptography
 channels==4.3.2
@@ -89,6 +91,8 @@ rpds-py==0.30.0
     # via
     #   jsonschema
     #   referencing
+sentry-sdk==2.78.0
+    # via -r requirements.in
 sqlparse==0.6.0
     # via django
 tomli==2.4.1
@@ -106,7 +110,9 @@ typing-extensions==4.16.0
 uritemplate==4.2.0
     # via drf-spectacular
 urllib3==2.8.1
-    # via -r requirements.in
+    # via
+    #   -r requirements.in
+    #   sentry-sdk
 uvicorn==0.54.0
     # via -r requirements.in
 websockets==15.0.1

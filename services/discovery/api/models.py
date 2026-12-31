@@ -64,6 +64,11 @@ class Listing(models.Model):
             )
         ]
         indexes = [
+            models.Index(
+                fields=["starts_at", "id"],
+                condition=models.Q(closed_at__isnull=True),
+                name="open_listing_start",
+            ),
             models.Index(fields=["ends_at", "closed_at"]),
             models.Index(fields=["mode", "starts_at"]),
             models.Index(fields=["latitude", "longitude"]),

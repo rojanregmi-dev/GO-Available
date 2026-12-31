@@ -321,3 +321,13 @@ class MessagingTests(TestCase):
             sent = self.send(thread, body="catch up")
             self.assertEqual(sent.status_code, 201)
         self.assertEqual(self.bob.get(f"{BASE}/{thread}/pending").json(), [sent.json()])
+
+        from api.models import WakeupRetry
+        from api.management.commands.retry_wakeups import dispatch
+
+        job = WakeupRetry.objects.get()
+        self.assertNotIn("catch up", str(job.event))
+        with patch("api.management.commands.retry_wakeups.publish_event") as publish:
+            self.assertTrue(dispatch())
+            publish.assert_called_once_with(job.recipients, job.event)
+            self.assertFalse(dispatch())

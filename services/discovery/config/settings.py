@@ -174,7 +174,7 @@ if not DEBUG and not SUPABASE_URL:
 
 DISCOVERY_DEFAULT_RADIUS_METERS = env_int("DISCOVERY_DEFAULT_RADIUS_METERS", 8000)
 DISCOVERY_FEED_LIMIT = env_int("DISCOVERY_FEED_LIMIT", 50)
-DISCOVERY_CANDIDATE_LIMIT = env_int("DISCOVERY_CANDIDATE_LIMIT", 200)
+DISCOVERY_POSTGIS = env_bool("DISCOVERY_POSTGIS", False)
 
 SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", False)
 SESSION_COOKIE_SECURE = env_bool("DJANGO_SESSION_COOKIE_SECURE", not DEBUG)
@@ -233,3 +233,7 @@ RATE_LIMIT_NAMESPACE = os.getenv("RATE_LIMIT_NAMESPACE", "goa")
 MIDDLEWARE.append("goa_runtime.limits.RequestLimit")
 
 HTTP_IP_PER_MINUTE = int(os.getenv("HTTP_IP_PER_MINUTE", "3000"))
+
+LOGGING["formatters"]["json"] = {"()": "goa_runtime.observability.JsonLog"}
+LOGGING["handlers"]["console"]["formatter"] = "json"
+MIDDLEWARE.insert(0, "goa_runtime.observability.Observe")
