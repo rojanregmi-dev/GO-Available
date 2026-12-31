@@ -62,6 +62,7 @@ def service_origin(name):
 
 ACCOUNT_SERVICE_URL = service_origin("ACCOUNT_SERVICE_URL")
 SOCIAL_MESSAGING_KEY = os.getenv("SOCIAL_MESSAGING_KEY", "")
+NOTIFICATION_INGEST_KEY = os.getenv("NOTIFICATION_INGEST_KEY", "")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
@@ -81,6 +82,11 @@ SPECTACULAR_SETTINGS = {
                 "type": "apiKey",
                 "in": "header",
                 "name": "X-Messaging-Key",
+            },
+            "notificationKey": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-Notification-Key",
             },
             "bearerAuth": {
                 "type": "http",

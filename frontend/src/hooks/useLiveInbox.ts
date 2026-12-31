@@ -2,7 +2,7 @@ import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { catchUp, fetchInbox, messagingApiBase, type Message, type ThreadSummary } from "../lib/messaging";
 
 type Event = {
-  type: "message" | "receipt" | "party" | "ready" | "pong" | "refreshed";
+  type: "message" | "receipt" | "party" | "notification" | "ready" | "pong" | "refreshed";
   conversation_id?: string;
   message?: Message;
 };

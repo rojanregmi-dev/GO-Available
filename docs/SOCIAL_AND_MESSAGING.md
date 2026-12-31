@@ -69,5 +69,9 @@ cd services/messaging
 | `PUT /api/v1/social/blocks/<peer_user_id>` | Block a user and cancel any pending request. |
 | `DELETE /api/v1/social/blocks/<peer_user_id>` | Remove the caller’s block. A block by the other person remains in force. |
 | `GET /api/v1/social/messaging-permission/<peer_user_id>` | Return friendship and block flags to Messaging. Requires both the caller’s bearer token and the server-only `X-Messaging-Key` header. |
+| `GET /api/v1/social/notifications` | List the caller’s updates, newest first, with an unread count. |
+| `POST /api/v1/social/notifications/<id>/read` | Mark one of the caller’s updates read. |
+| `POST /api/v1/social/notifications/read-all` | Mark every unread update read. |
+| `POST /api/v1/social/notifications/ingest` | Record an update from Discovery or Messaging. Requires the server-only `X-Notification-Key` header. A new `kind` can be added without changing this store. |
 
 If Social is unavailable, Messaging returns `503` for direct conversation opens and sends. Party chat checks the approved roster with Discovery instead.

@@ -4,27 +4,26 @@ import { DiscoverPage } from "../pages/DiscoverPage";
 import { PostPage } from "../pages/PostPage";
 import { ProfilePage } from "../pages/ProfilePage";
 import { MessagesPage } from "../pages/MessagesPage";
+import { NotificationsPage } from "../pages/NotificationsPage";
 import { authClient } from "../lib/auth";
 import { previewIdentity } from "../lib/previewIdentity";
 import { avatarSrc, ensureAccount, type GoAccount } from "../lib/account";
+import type { NoticeTarget } from "../lib/notifications";
 import { BottomNavigation, type Tab } from "./BottomNavigation";
 import "./dashboard.css";
 import { LiveInbox, useLiveInbox } from "../hooks/useLiveInbox";
+import { useNotifications } from "../hooks/useNotifications";
 
-const sectionCopy: Record<"communities" | "notifications", { title: string; body: string }> = {
-  communities: {
-    title: "Communities",
-    body: "Interest groups and recurring local crews are coming soon. In the meantime, browse nearby plans on Home.",
-  },
-  notifications: {
-    title: "Notifications",
-    body: "Updates for join requests, approvals, and messages will gather here. You can check active threads in Messages.",
-  },
+const communitiesCopy = {
+  title: "Communities",
+  body: "Interest groups and recurring local crews are coming soon. In the meantime, browse nearby plans on Home.",
 };
 
 export function Dashboard({ session }: { session: Session | null }) {
   const [tab, setTab] = useState<Tab>("go");
   const [partyTarget, setPartyTarget] = useState<string | null>(null);
+  const [peerTarget, setPeerTarget] = useState<string | null>(null);
+  const [conversationTarget, setConversationTarget] = useState<string | null>(null);
   const user = session?.user;
   const token = session?.access_token ?? null;
   const [account, setAccount] = useState<GoAccount | null>(null);
@@ -51,6 +50,10 @@ export function Dashboard({ session }: { session: Session | null }) {
   }, [user, token]);
 
   const live = useLiveInbox(token, account?.user_id);
+  const notices = useNotifications(token, account?.user_id, live);
+  useEffect(() => {
+    if (tab === "notifications") void notices.refresh().catch(() => {});
+  }, [tab, notices.refresh]);
   const preview = previewIdentity();
   const profileUserId = account?.user_id ?? preview.userId;
   const displayName =
@@ -60,7 +63,21 @@ export function Dashboard({ session }: { session: Session | null }) {
   const photo = avatarSrc(account);
 
   function showParty(id: string) {
+    setPeerTarget(null);
+    setConversationTarget(null);
     setPartyTarget(id);
+    setTab("inbox");
+    live.refresh();
+  }
+
+  function openNotice(target: NoticeTarget) {
+    if (target.tab === "go") {
+      setTab("go");
+      return;
+    }
+    setPartyTarget(target.partyId ?? null);
+    setPeerTarget(target.peerId ?? null);
+    setConversationTarget(target.conversationId ?? null);
     setTab("inbox");
     live.refresh();
   }
@@ -76,6 +93,8 @@ export function Dashboard({ session }: { session: Session | null }) {
               aria-label="GO Available home"
               onClick={() => {
                 setPartyTarget(null);
+                setPeerTarget(null);
+                setConversationTarget(null);
                 setTab("go");
               }}
             >
@@ -112,6 +131,9 @@ export function Dashboard({ session }: { session: Session | null }) {
                   <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
                   <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
                 </svg>
+                {notices.unread > 0 && (
+                  <b className="dashboard-notice-dot">{notices.unread > 99 ? "99+" : notices.unread}</b>
+                )}
               </button>
               <button
                 type="button"
@@ -167,32 +189,36 @@ export function Dashboard({ session }: { session: Session | null }) {
           )}
           {tab === "inbox" && (
             <MessagesPage
-              key={partyTarget}
+              key={`${partyTarget ?? ""}:${peerTarget ?? ""}:${conversationTarget ?? ""}`}
               token={token}
               userId={account?.user_id ?? null}
               initialPartyId={partyTarget}
+              initialPeerId={peerTarget}
+              initialConversationId={conversationTarget}
             />
           )}
-          {(tab === "communities" || tab === "notifications") && (
+          {tab === "notifications" && (
+            <NotificationsPage
+              token={token}
+              items={notices.items}
+              unread={notices.unread}
+              onRefresh={notices.refresh}
+              onOpen={openNotice}
+            />
+          )}
+          {tab === "communities" && (
             <section className="dashboard-section preview-card">
               <div className="preview-icon" aria-hidden="true">
-                {tab === "communities" ? (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                    <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
-                  </svg>
-                )}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
               </div>
               <span className="status-pill">Preview</span>
-              <h1>{sectionCopy[tab].title}</h1>
-              <p>{sectionCopy[tab].body}</p>
+              <h1>{communitiesCopy.title}</h1>
+              <p>{communitiesCopy.body}</p>
               <button type="button" className="btn btn-primary" onClick={() => setTab("go")}>
                 Back to Home
               </button>
@@ -203,6 +229,8 @@ export function Dashboard({ session }: { session: Session | null }) {
           tab={tab}
           setTab={(next) => {
             setPartyTarget(null);
+            setPeerTarget(null);
+            setConversationTarget(null);
             if (next === "go") setRevision((value) => value + 1);
             setTab(next);
             window.scrollTo({ top: 0 });

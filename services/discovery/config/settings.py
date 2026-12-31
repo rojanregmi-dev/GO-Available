@@ -222,6 +222,8 @@ def service_origin(name):
 
 
 ACCOUNT_SERVICE_URL = service_origin("ACCOUNT_SERVICE_URL")
+SOCIAL_SERVICE_URL = service_origin("SOCIAL_SERVICE_URL")
+NOTIFICATION_INGEST_KEY = os.getenv("NOTIFICATION_INGEST_KEY", "")
 
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
 

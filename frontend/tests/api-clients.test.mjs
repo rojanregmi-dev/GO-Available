@@ -22,6 +22,7 @@ const social = await vite.ssrLoadModule("/src/lib/social.ts");
 const messaging = await vite.ssrLoadModule("/src/lib/messaging.ts");
 const parties = await vite.ssrLoadModule("/src/lib/parties.ts");
 const discovery = await vite.ssrLoadModule("/src/lib/discovery.ts");
+const notifications = await vite.ssrLoadModule("/src/lib/notifications.ts");
 
 function mockRequests(t, respond) {
   const calls = [];
@@ -126,6 +127,26 @@ test("offline catch-up acknowledges exact IDs from every page, in order", async 
   assert.deepEqual(calls.map(({method})=>method),["GET","POST","GET","POST"]);
   assert.deepEqual(calls[1].data.message_ids,rows.slice(0,50).map(row=>row.id));
   assert.deepEqual(calls[3].data,{state:"delivered",message_ids:["50"]});
+});
+
+test("Social owns the notification inbox and new kinds keep a fallback label", async (t) => {
+  const calls = mockRequests(t, () => Response.json({ unread: 0, items: [] }));
+  await notifications.listNotifications("test");
+  await notifications.markAllNotificationsRead("test");
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [
+    ["GET", "/social-api/api/v1/social/notifications"],
+    ["POST", "/social-api/api/v1/social/notifications/read-all"],
+  ]);
+  assert.equal(notifications.noticeCopy({ kind: "COMMUNITY_INVITE", payload: { title: "Saturday crew" } }).title, "Saturday crew");
+  assert.deepEqual(
+    notifications.noticeTarget({
+      kind: "JOIN_APPROVED",
+      subject_id: "party",
+      actor_user_id: "host",
+      payload: { listing_id: "party" },
+    }),
+    { tab: "inbox", parties: true, partyId: "party" },
+  );
 });
 
 test("inbox previews distinguish a system event from a message", () => {

@@ -98,8 +98,6 @@ flowchart LR
 | Party chat & live inbox | Working locally & in CI | Shared group chat, admission replay, WebSocket updates, delivery/read receipts, HTTP polling fallback |
 | Web UI | Redesigned | Directory-style desktop & mobile layout, horizontal listing cards, structured post/profile/chat views |
 | Web distance filter & map | Not yet wired | Home refreshes on focus and every 30s without viewer coordinates; map view is illustrative |
-| Communities & Notifications | Preview | Navigation placeholders |
-| Monitoring and performance | Verified locally | [Metrics, tracing, Sentry, Alertmanager delivery, and mixed workload results](docs/OBSERVABILITY.md). Local errors reached the GO Available Sentry projects. |
 | Hosted staging, iOS, push | Planned | Documented in [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) and [Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) |
 
 ## Try the demo
@@ -173,6 +171,7 @@ cp -n frontend/.env.example frontend/.env.local
 | All four services | Set `SUPABASE_URL` to the same project origin. Replace the sample `DJANGO_SECRET_KEY` in each service with a unique local value. |
 | All four services | Set `REDIS_URL=redis://127.0.0.1:6379/0` for shared limits. Discovery and Messaging also use this server for live events. Set Messaging’s `WS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173` for local development. |
 | Social and Messaging | Generate one random value with `openssl rand -hex 32` and set it as `SOCIAL_MESSAGING_KEY` in both services. Keep this key on the servers. |
+| Social, Discovery, and Messaging | Generate another random value and set it as `NOTIFICATION_INGEST_KEY` in those three services. Discovery also needs `SOCIAL_SERVICE_URL=http://127.0.0.1:8013`. Keep this key on the servers. |
 | `frontend/.env.local` | Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Leave the API URL overrides blank to use the [local proxies](frontend/vite.config.ts). |
 
 Allow `http://127.0.0.1:5173/` as a redirect URL in Supabase. Keep local credentials out of Git. Only put public client settings in `VITE_*` variables.

@@ -14,6 +14,12 @@ from rest_framework.response import Response
 from api.auth import AuthenticationError, get_current_user_from_headers
 from api.clock import now
 from api.models import Admission, JoinRequest, Listing
+from api.notifications import (
+    notify_decision,
+    notify_join,
+    notify_leave,
+    notify_waitlisted,
+)
 from api.party_events import notify_party
 from api.party_identity import get_caller
 from api.throttles import ListingWriteThrottle
@@ -215,6 +221,7 @@ def join_requests(request, listing_id):
         )
         item = row.join_requests.create(user_id=identity[0], status=status)
         notify_party(row)
+        notify_join(row, item)
     return Response(JoinResponse(item).data, status=201)
 
 
@@ -246,10 +253,17 @@ def decide_join_request(request, listing_id, request_id):
         if result == Status.ACCEPTED:
             Admission.objects.create(listing=row, user_id=item.user_id)
             if row.filled_count >= row.capacity:
+                waiting = list(
+                    row.join_requests.filter(status=Status.PENDING).values_list(
+                        "user_id", "id"
+                    )
+                )
                 row.join_requests.filter(status=Status.PENDING).update(
                     status=Status.WAITLISTED
                 )
+                notify_waitlisted(row, waiting)
         notify_party(row)
+        notify_decision(row, item)
     return Response(JoinResponse(item).data)
 
 
@@ -271,4 +285,5 @@ def leave_party(request, listing_id, request_id):
             row.save(update_fields=["filled_count", "updated_at"])
         item.delete()
         notify_party(row, user_id)
+        notify_leave(row, user_id)
     return Response(status=204)

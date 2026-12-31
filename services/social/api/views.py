@@ -8,10 +8,14 @@ from rest_framework.response import Response
 from api.dependencies import DependencyUnavailable, get_caller
 from api.serializers import (
     DecisionRequest,
+    NotificationInboxResponse,
+    NotificationIngestRequest,
+    NotificationResponse,
     PeerRequest,
     PermissionResponse,
     RelationshipResponse,
 )
+from api.services import notifications as notices
 from api.services import relationships as service
 
 BEARER = [{"bearerAuth": []}]
@@ -76,3 +80,60 @@ def messaging_permission(request, peer_id):
         raise PermissionDenied("Messaging service credentials are required.")
     caller = get_caller(request)
     return Response(service.messaging_permission(caller.user_id, peer_id))
+
+
+def _ingest_key(request):
+    key = settings.NOTIFICATION_INGEST_KEY
+    if not key:
+        raise DependencyUnavailable("Notification ingest is unavailable.")
+    if not constant_time_compare(key, request.headers.get("X-Notification-Key", "")):
+        raise PermissionDenied("Notification ingest credentials are required.")
+
+
+@extend_schema(auth=BEARER, responses=NotificationInboxResponse)
+@api_view(["GET"])
+def notifications(request):
+    caller = get_caller(request)
+    before = request.query_params.get("before")
+    unread, items = notices.inbox(caller.user_id, before=before)
+    return Response(
+        {
+            "unread": unread,
+            "items": NotificationResponse(items, many=True).data,
+        }
+    )
+
+
+@extend_schema(auth=BEARER, request=None, responses=NotificationResponse)
+@api_view(["POST"])
+def notification_read(request, notification_id):
+    caller = get_caller(request)
+    item = notices.mark_read(caller.user_id, notification_id)
+    return Response(NotificationResponse(item).data)
+
+
+@extend_schema(auth=BEARER, request=None, responses={204: None})
+@api_view(["POST"])
+def notifications_read_all(request):
+    notices.mark_all_read(get_caller(request).user_id)
+    return Response(status=204)
+
+
+@extend_schema(
+    auth=[{"notificationKey": []}],
+    request=NotificationIngestRequest,
+    responses={
+        200: NotificationResponse,
+        201: NotificationResponse,
+        204: None,
+    },
+)
+@api_view(["POST"])
+def notification_ingest(request):
+    _ingest_key(request)
+    payload = NotificationIngestRequest(data=request.data)
+    payload.is_valid(raise_exception=True)
+    item, created = notices.record(**payload.validated_data)
+    if item is None:
+        return Response(status=204)
+    return Response(NotificationResponse(item).data, status=201 if created else 200)
