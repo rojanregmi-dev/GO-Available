@@ -13,6 +13,7 @@ from rest_framework.exceptions import (
 
 from api.dependencies import ensure_peer
 from api.models import Relationship
+from api.services.notifications import record as record_notification
 
 Status = Relationship.Status
 
@@ -70,6 +71,14 @@ def request_friendship(caller, peer_id):
         record.save(
             update_fields=["request_id", "requester_user_id", "status", "updated_at"]
         )
+        record_notification(
+            recipient_user_id=peer_id,
+            actor_user_id=caller.user_id,
+            kind="FRIEND_REQUEST",
+            subject_id=record.request_id,
+            dedupe_key=f"friend-request:{record.request_id}",
+            payload={"peer_user_id": str(caller.user_id)},
+        )
     return record, True
 
 
@@ -93,6 +102,14 @@ def decide_friendship(user_id, relationship_id, accept):
                 raise Conflict("This friend request is no longer pending.")
             record.status = result
             record.save(update_fields=["status", "updated_at"])
+            record_notification(
+                recipient_user_id=record.requester_user_id,
+                actor_user_id=user_id,
+                kind="FRIEND_ACCEPTED" if accept else "FRIEND_DECLINED",
+                subject_id=record.request_id,
+                dedupe_key=f"friend-decision:{record.request_id}:{result}",
+                payload={"peer_user_id": str(user_id)},
+            )
     return record
 
 

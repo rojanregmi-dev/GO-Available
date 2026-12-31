@@ -11,6 +11,8 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 
+from goa_runtime.notifications import emit_notification
+
 from api.dependencies import get_messaging_permission, get_party_access
 from api.live import notify
 from api.models import Conversation, Message
@@ -76,7 +78,7 @@ def send_message(
     client_message_id,
     body,
     kind=Message.Kind.TEXT,
-    payload=None
+    payload=None,
 ):
     if conversation.listing_id is None:
         peer_id = conversation.other_participant(caller.user_id)
@@ -111,7 +113,36 @@ def send_message(
             conversation_id=thread.pk,
             message_id=message.pk,
         )
+        notify_message(caller.user_id, conversation, message)
         return message, True
+
+
+def notify_message(sender_id, thread, message):
+    if message.kind == Message.Kind.JOIN:
+        return
+    kind = "PLAN" if message.kind == Message.Kind.PLAN_CARD else "MESSAGE"
+    preview = (message.body or "")[:120]
+    payload = {
+        "conversation_id": str(thread.pk),
+        "preview": preview,
+    }
+    if thread.listing_id is not None:
+        payload["listing_id"] = str(thread.listing_id)
+    if message.kind == Message.Kind.PLAN_CARD and message.payload:
+        payload["title"] = message.payload.get("title") or preview
+        if message.payload.get("place"):
+            payload["place"] = message.payload["place"]
+    for user_id in audience(thread):
+        if user_id == sender_id:
+            continue
+        emit_notification(
+            recipient_user_id=user_id,
+            actor_user_id=sender_id,
+            kind=kind,
+            subject_id=thread.pk,
+            dedupe_key=f"message:{message.pk}:{user_id}",
+            payload=payload,
+        )
 
 
 def audience(thread):

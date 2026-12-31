@@ -19,10 +19,14 @@ export function MessagesPage({
   token,
   userId,
   initialPartyId,
+  initialPeerId,
+  initialConversationId,
 }: {
   token: string | null;
   userId: string | null;
   initialPartyId?: string | null;
+  initialPeerId?: string | null;
+  initialConversationId?: string | null;
 }) {
   if (!token) {
     return (
@@ -47,10 +51,29 @@ export function MessagesPage({
       </div>
     );
   }
-  return <MessageTabs key={userId} token={token} userId={userId} initialPartyId={initialPartyId} />;
+  return (
+    <MessageTabs
+      key={userId}
+      token={token}
+      userId={userId}
+      initialPartyId={initialPartyId}
+      initialPeerId={initialPeerId}
+      initialConversationId={initialConversationId}
+    />
+  );
 }
 
-function MessageTabs({ token, userId, initialPartyId }: Identity & { initialPartyId?: string | null }) {
+function MessageTabs({
+  token,
+  userId,
+  initialPartyId,
+  initialPeerId,
+  initialConversationId,
+}: Identity & {
+  initialPartyId?: string | null;
+  initialPeerId?: string | null;
+  initialConversationId?: string | null;
+}) {
   const { threads, connected } = useContext(LiveInbox);
   const total = (groups: boolean) =>
     threads.reduce((count, t) => count + (Boolean(t.listing_id) === groups ? t.unread : 0), 0);
@@ -82,7 +105,12 @@ function MessageTabs({ token, userId, initialPartyId }: Identity & { initialPart
       {parties ? (
         <PartyInbox token={token} userId={userId} initialPartyId={target} />
       ) : (
-        <Inbox token={token} userId={userId} />
+        <Inbox
+          token={token}
+          userId={userId}
+          initialPeerId={initialPeerId}
+          initialConversationId={initialConversationId}
+        />
       )}
     </div>
   );
@@ -106,7 +134,12 @@ function avatarText(label: string) {
   );
 }
 
-function Inbox({ token, userId }: Identity) {
+function Inbox({
+  token,
+  userId,
+  initialPeerId,
+  initialConversationId,
+}: Identity & { initialPeerId?: string | null; initialConversationId?: string | null }) {
   const { threads } = useContext(LiveInbox);
   const summaries = new Map(threads.map((summary) => [summary.id, summary]));
   const directIds = threads
@@ -137,6 +170,32 @@ function Inbox({ token, userId }: Identity) {
   useEffect(() => {
     void refresh().catch((cause) => setError(errorText(cause)));
   }, [refresh, directIds]);
+
+  useEffect(() => {
+    if (!initialConversationId && !initialPeerId) return;
+    let active = true;
+    void (async () => {
+      try {
+        if (initialConversationId) {
+          const conversations = await listConversations(token);
+          const match = conversations.find((chat) => chat.id === initialConversationId);
+          if (active && match) setActive(match);
+          return;
+        }
+        if (initialPeerId) {
+          const chat = await openConversation(token, initialPeerId);
+          if (!active) return;
+          setChats((previous) => [chat, ...previous.filter((row) => row.id !== chat.id)]);
+          setActive(chat);
+        }
+      } catch (cause) {
+        if (active) setError(errorText(cause));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [token, initialConversationId, initialPeerId]);
 
   async function run(action: () => Promise<void>) {
     if (busy) return;

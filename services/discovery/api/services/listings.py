@@ -14,6 +14,7 @@ from django.db.models import F, Q
 from api.clock import now as clock_now
 from api.geo import bounding_box, EARTH_RADIUS_METERS
 from api.models import DiscoveryIdentity, Listing, ViewerLocation
+from api.notifications import notify_closed, notify_waitlisted
 from api.party_events import notify_party
 from api.validation import (
     MODES,
@@ -134,7 +135,11 @@ def update_listing(supabase_user_id, listing_id, payload):
         setattr(listing, name, value)
     listing.save()
     if listing.filled_count >= listing.capacity:
+        waiting = list(
+            listing.join_requests.filter(status="PENDING").values_list("user_id", "id")
+        )
         listing.join_requests.filter(status="PENDING").update(status="WAITLISTED")
+        notify_waitlisted(listing, waiting)
     notify_party(listing)
     return listing
 
@@ -146,6 +151,7 @@ def close_listing(supabase_user_id, listing_id):
         listing.closed_at = clock_now()
         listing.save(update_fields=["closed_at", "updated_at"])
         notify_party(listing)
+        notify_closed(listing)
     return listing
 
 

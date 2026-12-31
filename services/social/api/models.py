@@ -45,3 +45,36 @@ class Relationship(models.Model):
         return (
             self.second_user_id if self.first_user_id == user_id else self.first_user_id
         )
+
+
+class Notification(models.Model):
+    """In-app update for one recipient. New kinds reuse this row shape."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recipient_user_id = models.UUIDField()
+    actor_user_id = models.UUIDField(null=True, blank=True)
+    kind = models.CharField(max_length=40)
+    subject_id = models.UUIDField(null=True, blank=True)
+    payload = models.JSONField(default=dict)
+    dedupe_key = models.CharField(max_length=120)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["recipient_user_id", "dedupe_key"],
+                name="social_notification_dedupe",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["recipient_user_id", "-created_at", "-id"],
+                name="social_notification_inbox",
+            ),
+            models.Index(
+                fields=["recipient_user_id"],
+                condition=models.Q(read_at__isnull=True),
+                name="social_unread_notifications",
+            ),
+        ]
