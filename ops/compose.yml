@@ -14,9 +14,16 @@ services:
       - "discovery:host-gateway"
       - "social:host-gateway"
       - "messaging:host-gateway"
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports: ["127.0.0.1:9093:9093"]
+    volumes: ["./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
   prometheus:
     image: prom/prometheus:v3.5.0
     ports: ["127.0.0.1:9090:9090"]
+    depends_on: [alertmanager]
     volumes:
       - "./prometheus.yml:/etc/prometheus/prometheus.yml:ro"
       - "./rules.yml:/etc/prometheus/rules.yml:ro"

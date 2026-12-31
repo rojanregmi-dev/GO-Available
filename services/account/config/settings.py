@@ -274,3 +274,7 @@ HTTP_IP_PER_MINUTE = int(os.getenv("HTTP_IP_PER_MINUTE", "3000"))
 LOGGING["formatters"]["json"] = {"()": "goa_runtime.observability.JsonLog"}
 LOGGING["handlers"]["console"]["formatter"] = "json"
 MIDDLEWARE.insert(0, "goa_runtime.observability.Observe")
+
+from goa_runtime.observability import tracker
+
+tracker()

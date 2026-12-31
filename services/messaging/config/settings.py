@@ -131,3 +131,7 @@ WS_FRAMES_PER_MINUTE = int(os.getenv("WS_FRAMES_PER_MINUTE", "60"))
 LOGGING["formatters"]["json"] = {"()": "goa_runtime.observability.JsonLog"}
 LOGGING["handlers"]["console"]["formatter"] = "json"
 MIDDLEWARE.insert(0, "goa_runtime.observability.Observe")
+
+from goa_runtime.observability import tracker
+
+tracker()
