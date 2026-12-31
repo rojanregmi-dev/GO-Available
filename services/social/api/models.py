@@ -47,6 +47,34 @@ class Relationship(models.Model):
         )
 
 
+class Community(models.Model):
+    """A named group owned by Social. Members share the same crew."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=40)
+    owner_user_id = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["owner_user_id", "-created_at"])]
+
+
+class CommunityMember(models.Model):
+    community = models.ForeignKey(
+        Community, on_delete=models.CASCADE, related_name="members"
+    )
+    user_id = models.UUIDField()
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["community", "user_id"], name="social_unique_community_member"
+            )
+        ]
+        indexes = [models.Index(fields=["user_id", "-joined_at"])]
+
+
 class Notification(models.Model):
     """In-app update for one recipient. New kinds reuse this row shape."""
 

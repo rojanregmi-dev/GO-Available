@@ -34,6 +34,40 @@ def get_messaging_permission(caller, peer_id):
     return MessagingPermission(data["are_friends"], data["blocked"])
 
 
+def get_community_access(caller, community_id):
+    data = _get_json(
+        settings.SOCIAL_SERVICE_URL,
+        f"/api/v1/social/communities/{community_id}/messaging-access",
+        caller.authorization,
+        "Social",
+        headers={"X-Messaging-Key": settings.SOCIAL_MESSAGING_KEY},
+    )
+    try:
+        member_ids = [UUID(member) for member in data["member_ids"]]
+        if UUID(data["id"]) != community_id:
+            raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise DependencyUnavailable(
+            "Social Service returned an invalid response."
+        ) from exc
+    if caller.user_id not in member_ids:
+        raise NotFound("Group not found.")
+    return data
+
+
+def accessible_communities(caller):
+    rows = _get_json(
+        settings.SOCIAL_SERVICE_URL,
+        "/api/v1/social/communities",
+        caller.authorization,
+        "Social",
+    )
+    try:
+        return {UUID(row["id"]) for row in rows}
+    except (TypeError, KeyError, ValueError, AttributeError) as exc:
+        raise DependencyUnavailable("Invalid Social response.") from exc
+
+
 def get_party_access(caller, listing_id):
     data = _get_json(
         settings.DISCOVERY_SERVICE_URL,

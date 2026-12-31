@@ -10,6 +10,7 @@ class Conversation(models.Model):
     first_user_id = models.UUIDField(db_index=True, null=True)
     second_user_id = models.UUIDField(db_index=True, null=True)
     listing_id = models.UUIDField(unique=True, null=True)
+    community_id = models.UUIDField(unique=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -18,17 +19,25 @@ class Conversation(models.Model):
                 condition=(
                     models.Q(
                         listing_id__isnull=True,
+                        community_id__isnull=True,
                         first_user_id__isnull=False,
                         second_user_id__isnull=False,
                         first_user_id__lt=models.F("second_user_id"),
                     )
                     | models.Q(
                         listing_id__isnull=False,
+                        community_id__isnull=True,
+                        first_user_id__isnull=True,
+                        second_user_id__isnull=True,
+                    )
+                    | models.Q(
+                        community_id__isnull=False,
+                        listing_id__isnull=True,
                         first_user_id__isnull=True,
                         second_user_id__isnull=True,
                     )
                 ),
-                name="messaging_pair_or_party",
+                name="messaging_pair_party_or_community",
             ),
             models.UniqueConstraint(
                 fields=["first_user_id", "second_user_id"],

@@ -43,10 +43,23 @@ export function sendChatItem(token: string, id: string, kind: "messages" | "plan
 export type ThreadSummary = {
   id: string;
   listing_id: string | null;
+  community_id: string | null;
   last_message: Message | null;
   unread: number;
   pending: number;
 };
+
+export type CommunityChat = {
+  id: string;
+  community_id: string;
+  name: string;
+  member_ids: string[];
+};
+
+export const openCommunityChat = (token: string, communityId: string) =>
+  request<CommunityChat>(token, `${messagingApiBase}/communities/${communityId}/conversation`, {
+    method: "POST",
+  });
 export type Receipt = {
   user_id: string;
   message_id: string;

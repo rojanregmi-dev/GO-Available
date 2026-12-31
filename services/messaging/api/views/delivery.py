@@ -16,6 +16,7 @@ BEARER = [{"bearerAuth": []}]
 class ThreadSummary(serializers.Serializer):
     id = serializers.UUIDField()
     listing_id = serializers.UUIDField(allow_null=True)
+    community_id = serializers.UUIDField(allow_null=True)
     unread = serializers.IntegerField()
     pending = serializers.IntegerField()
     last_message = MessageResponse(allow_null=True)
@@ -95,7 +96,7 @@ def receipts(request, conversation_id):
     query.is_valid(raise_exception=True)
     ids = query.validated_data.get("message_id", [])
     peers = [user for user in audience(thread) if user != caller.user_id]
-    if thread.listing_id is None:
+    if thread.listing_id is None and thread.community_id is None:
         permission = get_messaging_permission(caller, peers[0])
         if permission.blocked or not permission.are_friends:
             return Response({"online": None, "receipts": []})

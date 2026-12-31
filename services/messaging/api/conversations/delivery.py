@@ -3,8 +3,15 @@ from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 from rest_framework.exceptions import NotFound
 
-from api.conversations.service import open_party_conversation
-from api.dependencies import DependencyUnavailable, accessible_parties
+from api.conversations.service import (
+    open_community_conversation,
+    open_party_conversation,
+)
+from api.dependencies import (
+    DependencyUnavailable,
+    accessible_communities,
+    accessible_parties,
+)
 from api.live import notify
 from api.models import Conversation, Message, Receipt
 
@@ -31,10 +38,23 @@ def inbox_for(caller):
         parties = set()
         available = False
 
+    communities = set()
+    try:
+        communities = accessible_communities(caller)
+        for community_id in communities:
+            if not Conversation.objects.filter(community_id=community_id).exists():
+                try:
+                    open_community_conversation(caller, community_id)
+                except NotFound:
+                    communities.discard(community_id)
+    except DependencyUnavailable:
+        communities = set()
+
     threads = Conversation.objects.filter(
         Q(first_user_id=caller.user_id)
         | Q(second_user_id=caller.user_id)
         | Q(listing_id__in=parties)
+        | Q(community_id__in=communities)
     )
     latest = Message.objects.filter(conversation_id=OuterRef("pk")).order_by(
         "-created_at", "-id"
@@ -54,6 +74,7 @@ def inbox_for(caller):
             {
                 "id": t.pk,
                 "listing_id": t.listing_id,
+                "community_id": t.community_id,
                 "last_message": last.get(t.last_id),
                 "unread": counts[t.pk]["unread"] if t.pk in counts else 0,
                 "pending": counts[t.pk]["pending"] if t.pk in counts else 0,

@@ -1,14 +1,8 @@
-import { useContext, useCallback, useEffect, useState, type FormEvent } from "react";
-import { findPerson, loadPeople, type GoAccount } from "../lib/account";
+import { useContext, useCallback, useEffect, useState } from "react";
+import { loadPeople, type GoAccount } from "../lib/account";
 import { LiveInbox } from "../hooks/useLiveInbox";
 import { preview, listConversations, openConversation, type Conversation } from "../lib/messaging";
-import {
-  askToConnect,
-  decideFriendship,
-  listRelationships,
-  setBlocked,
-  type Relationship,
-} from "../lib/social";
+import { listRelationships, setBlocked, type Relationship } from "../lib/social";
 import "../components/messaging.css";
 import { PartyInbox } from "./PartyInbox";
 import { Chat } from "../components/Chat";
@@ -76,7 +70,12 @@ function MessageTabs({
 }) {
   const { threads, connected } = useContext(LiveInbox);
   const total = (groups: boolean) =>
-    threads.reduce((count, t) => count + (Boolean(t.listing_id) === groups ? t.unread : 0), 0);
+    threads.reduce(
+      (count, t) =>
+        count +
+        ((groups ? Boolean(t.listing_id) : !t.listing_id && !t.community_id) ? t.unread : 0),
+      0,
+    );
   const badge = (groups: boolean) =>
     total(groups) > 0 ? <b className="chat-count">{total(groups)}</b> : null;
   const [parties, setParties] = useState(Boolean(initialPartyId));
@@ -143,7 +142,7 @@ function Inbox({
   const { threads } = useContext(LiveInbox);
   const summaries = new Map(threads.map((summary) => [summary.id, summary]));
   const directIds = threads
-    .filter((row) => !row.listing_id)
+    .filter((row) => !row.listing_id && !row.community_id)
     .map((row) => row.id)
     .sort()
     .join(",");
@@ -151,7 +150,6 @@ function Inbox({
   const [relationships, setRelationships] = useState<Relationship[]>([]);
   const [chats, setChats] = useState<Conversation[]>([]);
   const [active, setActive] = useState<Conversation | null>(null);
-  const [result, setResult] = useState<GoAccount | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -212,31 +210,8 @@ function Inbox({
   }
 
   function name(id: string) {
-    const person = people[id] ?? (result?.user_id === id ? result : null);
+    const person = people[id];
     return person?.display_name || person?.username || "GO member";
-  }
-
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const username = String(new FormData(event.currentTarget).get("username")).trim().replace(/^@/, "");
-    if (!username) return;
-    void run(async () => {
-      setResult(null);
-      const [found] = await findPerson(token, username);
-      if (!found || found.user_id === userId) {
-        setStatus(found ? "That’s your account." : "No member with that username.");
-        return;
-      }
-      setResult(found);
-    });
-  }
-
-  function open(peer: string) {
-    void run(async () => {
-      const chat = await openConversation(token, peer);
-      setChats((previous) => [chat, ...previous.filter((row) => row.id !== chat.id)]);
-      setActive(chat);
-    });
   }
 
   function block(peer: string, blocked: boolean) {
@@ -280,116 +255,11 @@ function Inbox({
         />
       ) : (
         <>
-          <form className="message-search" onSubmit={search}>
-            <label>
-              Find a friend
-              <input name="username" placeholder="@username" maxLength={31} required />
-            </label>
-            <button disabled={busy}>Find</button>
-          </form>
-
-          {result && (
-            <div className="message-person">
-              <div className="message-person-main">
-                <div className="message-avatar" aria-hidden="true">
-                  {avatarText(name(result.user_id))}
-                </div>
-                <div className="message-person-meta">
-                  <span className="message-person-name">{name(result.user_id)}</span>
-                  <small>@{result.username}</small>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await askToConnect(token, result.user_id);
-                    setResult(null);
-                    await refresh();
-                    setStatus("Friend request sent.");
-                  })
-                }
-              >
-                Add friend
-              </button>
-            </div>
-          )}
-
-          <div className="message-section-heading">
-            <h2>Friends & requests</h2>
-            <button type="button" className="message-secondary" disabled={busy} onClick={() => void run(refresh)}>
-              Refresh
-            </button>
-          </div>
-          {relationships.length === 0 ? (
-            <p className="message-empty">Add a friend by username to start a chat.</p>
-          ) : (
-            <div className="message-list">
-              {relationships.map((row) => (
-                <div className="message-person" key={row.id}>
-                  <div className="message-person-main">
-                    <div className="message-avatar" aria-hidden="true">
-                      {avatarText(name(row.peer_user_id))}
-                    </div>
-                    <div className="message-person-meta">
-                      <span className="message-person-name">{name(row.peer_user_id)}</span>
-                      <small>
-                        {row.blocked_by_you
-                          ? "Blocked"
-                          : row.status === "ACCEPTED"
-                            ? "Friend"
-                            : row.incoming
-                              ? "Sent you a friend request"
-                              : "Request sent"}
-                      </small>
-                    </div>
-                  </div>
-                  {row.blocked_by_you ? (
-                    <button
-                      type="button"
-                      className="message-secondary"
-                      disabled={busy}
-                      onClick={() => block(row.peer_user_id, false)}
-                    >
-                      Unblock
-                    </button>
-                  ) : row.status === "ACCEPTED" ? (
-                    <button type="button" disabled={busy} onClick={() => open(row.peer_user_id)}>
-                      Chat
-                    </button>
-                  ) : row.incoming ? (
-                    <div className="message-actions">
-                      {[true, false].map((accept) => (
-                        <button
-                          key={String(accept)}
-                          type="button"
-                          className={accept ? undefined : "message-secondary"}
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              await decideFriendship(token, row.id, accept);
-                              await refresh();
-                            })
-                          }
-                        >
-                          {accept ? "Accept" : "Decline"}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="status-pill">Request sent</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
           <div className="message-section-heading">
             <h2>Conversations</h2>
           </div>
           {chats.length === 0 ? (
-            <p className="message-empty">Your chats will appear here.</p>
+            <p className="message-empty">Find a friend in Communities. After you are friends, Message opens the chat here.</p>
           ) : (
             <div className="message-list">
               {[...chats]

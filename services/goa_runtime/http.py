@@ -114,11 +114,15 @@ def get_json(origin, path, authorization, dependency, *, headers=None):
             return data
         if status == 401:
             raise AuthenticationFailed("Invalid bearer token.")
-        if status == 404 and dependency in ("Account", "Discovery"):
+        if status == 404 and dependency in ("Account", "Discovery", "Social"):
             raise NotFound(
                 "GO account not found."
                 if dependency == "Account"
-                else "Party chat not found."
+                else (
+                    "Party chat not found."
+                    if dependency == "Discovery"
+                    else "Group not found."
+                )
             )
         if status == 429:
             raise Throttled(wait=5)

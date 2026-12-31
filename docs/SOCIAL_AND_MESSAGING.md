@@ -1,6 +1,6 @@
 # Social and Messaging
 
-After signing in, open **Messages**, search for the other person by their GO username, and send a friend request. The recipient can refresh **Friends & requests**, accept, and open a chat. Use **Make a plan** to send a plan card with an optional time and place. Your username is shown under **Profile**.
+After signing in, open **Communities**, search for the other person by their GO username, and review their profile. Send a friend request from that profile. The recipient can refresh **Friends & requests**, accept, and use **Message** once you are friends. Create a named group in **Communities**. The group appears as a circle. Open the circle to add friends and message the group. Use **Make a plan** in the chat to send a plan card with an optional time and place. Your username is shown under **Profile**.
 
 For a party, post an activity with a guest limit. Guests use **Request to join** in Discover. The host approves requests in **Messages → Parties**. The first approval unlocks one private group chat with a pinned time and place. Later guests join that same chat and can read its earlier messages. See [hosting, iOS API, and staging checks](HOSTED_PARTY_CHAT.md).
 
@@ -10,6 +10,7 @@ For a party, post an activity with a guest limit. Guests use **Request to join**
 | --- | --- |
 | `GET /api/v1/messaging/conversations` | List the caller’s conversations, newest created first. |
 | `POST /api/v1/messaging/conversations` | Send a `peer_user_id` to open or reuse a conversation. |
+| `POST /api/v1/messaging/communities/<id>/conversation` | Open or reuse the chat for a named group the caller belongs to. |
 | `GET /api/v1/messaging/conversations/<id>/messages` | Read message history, newest first. |
 | `POST /api/v1/messaging/conversations/<id>/messages` | Send `body` and a client-generated UUID in `client_message_id`. |
 | `POST /api/v1/messaging/conversations/<id>/plans` | Share a plan card with `client_message_id`, `title`, and optional `planned_at` and `place`. |
@@ -63,11 +64,17 @@ cd services/messaging
 | --- | --- |
 | `GET /api/v1/account/me` | Account resolves the bearer token to a stable GO user ID. |
 | `GET /api/v1/account/people` | Look up public names by username or up to 100 user IDs per request. |
+| `GET /api/v1/social/communities` | List named groups the caller belongs to. |
+| `POST /api/v1/social/communities` | Create a group with a `name`. The caller becomes the owner. |
+| `GET /api/v1/social/communities/<id>` | Read a group the caller belongs to, including members. |
+| `POST /api/v1/social/communities/<id>/members` | Add a friend with `peer_user_id`. |
+| `POST /api/v1/social/communities/<id>/leave` | Leave a group. The last member leaving deletes it. |
 | `GET /api/v1/social/relationships` | List friendships, pending requests, and people the caller has blocked. |
 | `POST /api/v1/social/relationships` | Send a friend request with `peer_user_id`. A retry returns the existing pending request. |
 | `POST /api/v1/social/relationships/<id>/decision` | The recipient sends `accept` as a boolean to accept or decline. |
 | `PUT /api/v1/social/blocks/<peer_user_id>` | Block a user and cancel any pending request. |
 | `DELETE /api/v1/social/blocks/<peer_user_id>` | Remove the caller’s block. A block by the other person remains in force. |
+| `GET /api/v1/social/communities/<id>/messaging-access` | Return a group’s name and member IDs to Messaging. Requires both the caller’s bearer token and the server-only `X-Messaging-Key` header. |
 | `GET /api/v1/social/messaging-permission/<peer_user_id>` | Return friendship and block flags to Messaging. Requires both the caller’s bearer token and the server-only `X-Messaging-Key` header. |
 | `GET /api/v1/social/notifications` | List the caller’s updates, newest first, with an unread count. |
 | `POST /api/v1/social/notifications/<id>/read` | Mark one of the caller’s updates read. |

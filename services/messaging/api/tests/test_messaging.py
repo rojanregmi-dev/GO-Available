@@ -53,6 +53,11 @@ class MessagingTests(TestCase):
                 raise OSError("Account unavailable")
             return 200, {"user_id": str(user)}
 
+        if origin + path == f"{SOCIAL}/api/v1/social/communities":
+            if self.social_unavailable:
+                raise OSError("Social unavailable")
+            return 200, []
+
         peer = BOB if user == ALICE else ALICE
         assert origin + path == f"{SOCIAL}/api/v1/social/messaging-permission/{peer}"
         if self.social_unavailable:
@@ -271,6 +276,8 @@ class MessagingTests(TestCase):
         def summary():
             with patch(
                 "api.conversations.delivery.accessible_parties", return_value={}
+            ), patch(
+                "api.conversations.delivery.accessible_communities", return_value=set()
             ):
                 return self.bob.get("/api/v1/messaging/inbox").json()["threads"][0]
 
