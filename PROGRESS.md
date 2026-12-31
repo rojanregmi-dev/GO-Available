@@ -428,3 +428,15 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - Moved time, radius and nearest-first selection into SQL. Verified the optional GiST index and date-line lookup in a temporary PostGIS container. The [runbook](docs/OBSERVABILITY.md) records the 10,000-listing comparison. Combined p95 moved from 36 to 24 ms across two short local runs.
 - Passed 120 backend and 9 frontend tests, production build, schema checks and isolated HTTPS, WSS and three-browser checks. Prometheus validated eight rules and all four local readiness probes passed. Verified backend error scrubbing in memory. No hosted Sentry event or external alert was sent.
 - No new teach-back recorded. Review how a request ID links service logs. Next configure staging DSNs and an alert receiver, check a controlled error and run a longer mixed workload with chat and writes.
+
+## Local Sentry, alerts, and mixed workload
+
+- Added a local Sentry envelope ingest, Alertmanager, and a webhook receiver. Prometheus now forwards alerts to Alertmanager. `.venv/bin/python scripts/check_observability.py` sent a controlled `RuntimeError` to the local ingest; the stored event kept `RuntimeError` and dropped the exception message. Alertmanager delivered `LocalDeliveryCheck` to the webhook receiver.
+- `.venv/bin/python scripts/bench_mixed.py` ran eight workers for 90 seconds against isolated services: 6,103 requests, 0 failures, 67.70 rps. Chat send p95 was 25.8 ms and listing write p95 was 14.7 ms. Inbox p95 was 47.7 ms.
+- Hosted staging still needs real `SENTRY_DSN` and `VITE_SENTRY_DSN` values and a production alert receiver. Local results are not production capacity.
+
+## Hosted Sentry projects
+
+- Created Sentry projects `go-available-server` and `go-available-frontend` in the GO Available org. Local env files now hold the DSNs. The Django services and React app send errors, traces, and logs. User identity, request bodies, and stack locals stay off.
+- A Discovery `/sentry-debug/` request produced [GO-AVAILABLE-SERVER-1](https://go-available.sentry.io/issues/7927831982/) (`ZeroDivisionError: division by zero`). The web app produced [GO-AVAILABLE-FRONTEND-1](https://go-available.sentry.io/issues/7927832015/) (`Error: Sentry test error frontend`). The temporary test triggers were removed after those events arrived.
+- Production still needs the DSNs in the hosted environment, a 10% trace sample rate, and frontend source maps.

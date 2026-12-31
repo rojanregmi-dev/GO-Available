@@ -1,10 +1,18 @@
-let report: ((kind: string, id: string) => void) | undefined;
+import * as Sentry from "@sentry/react";
 
-export async function startTracking() {
-  const dsn = import.meta.env.VITE_SENTRY_DSN;
-  if (!dsn) return;
-  const sdk = await import("@sentry/browser");
-  sdk.init({ dsn, defaultIntegrations: false, sendDefaultPii: false,
+const dsn = import.meta.env.VITE_SENTRY_DSN;
+if (dsn) {
+  Sentry.init({
+    dsn,
+    dataCollection: { userInfo: false, cookies: false, httpBodies: [] },
+    integrations: [
+      Sentry.browserTracingIntegration(),
+      Sentry.replayIntegration(),
+    ],
+    tracesSampleRate: import.meta.env.DEV ? 1.0 : 0.1,
+    tracePropagationTargets: [/^\//, /^http:\/\/127\.0\.0\.1/, /^http:\/\/localhost/],
+    replaysSessionSampleRate: 0.1,
+    replaysOnErrorSampleRate: 1.0,
     beforeSend(event) {
       delete event.request;
       delete event.user;
@@ -12,7 +20,6 @@ export async function startTracking() {
       delete event.extra;
       delete event.contexts;
       for (const error of event.exception?.values ?? []) {
-        error.value = "Browser exception";
         for (const frame of error.stacktrace?.frames ?? []) {
           if (frame.filename) frame.filename = frame.filename.split(/[?#]/)[0];
         }
@@ -20,13 +27,10 @@ export async function startTracking() {
       return event;
     },
   });
-  report = (kind, id) => sdk.captureMessage(kind, { level: "error", tags: { request_id: id } });
-  function capture(error: unknown, kind: string) {
-    if (error instanceof Error) sdk.captureException(error);
-    else sdk.captureMessage(kind, "error");
-  }
-  window.addEventListener("error", event => capture(event.error, "Uncaught browser error"));
-  window.addEventListener("unhandledrejection", event => capture(event.reason, "Unhandled rejection"));
+}
+
+export function startTracking() {
+  return Boolean(dsn);
 }
 
 export async function apiFetch(url: string, options: RequestInit = {}) {
@@ -35,10 +39,17 @@ export async function apiFetch(url: string, options: RequestInit = {}) {
   headers.set("X-Request-ID", id);
   try {
     const response = await fetch(url, { ...options, headers });
-    if (response.status >= 500) report?.("GO API " + response.status, id);
+    if (response.status >= 500) {
+      Sentry.captureMessage("GO API " + response.status, {
+        level: "error",
+        tags: { request_id: id },
+      });
+    }
     return response;
   } catch (error) {
-    if (!options.signal?.aborted) report?.("GO API network error", id);
+    if (!options.signal?.aborted) {
+      Sentry.captureException(error, { tags: { request_id: id } });
+    }
     throw error;
   }
 }
