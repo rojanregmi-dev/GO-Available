@@ -4,6 +4,7 @@ import { DiscoverPage } from "../pages/DiscoverPage";
 import { PostPage } from "../pages/PostPage";
 import { ProfilePage } from "../pages/ProfilePage";
 import { MessagesPage } from "../pages/MessagesPage";
+import { CommunitiesPage } from "../pages/CommunitiesPage";
 import { NotificationsPage } from "../pages/NotificationsPage";
 import { authClient } from "../lib/auth";
 import { previewIdentity } from "../lib/previewIdentity";
@@ -14,16 +15,13 @@ import "./dashboard.css";
 import { LiveInbox, useLiveInbox } from "../hooks/useLiveInbox";
 import { useNotifications } from "../hooks/useNotifications";
 
-const communitiesCopy = {
-  title: "Communities",
-  body: "Interest groups and recurring local crews are coming soon. In the meantime, browse nearby plans on Home.",
-};
-
 export function Dashboard({ session }: { session: Session | null }) {
   const [tab, setTab] = useState<Tab>("go");
   const [partyTarget, setPartyTarget] = useState<string | null>(null);
   const [peerTarget, setPeerTarget] = useState<string | null>(null);
   const [conversationTarget, setConversationTarget] = useState<string | null>(null);
+  const [communityPeer, setCommunityPeer] = useState<string | null>(null);
+  const [communityGroup, setCommunityGroup] = useState<string | null>(null);
   const user = session?.user;
   const token = session?.access_token ?? null;
   const [account, setAccount] = useState<GoAccount | null>(null);
@@ -65,7 +63,19 @@ export function Dashboard({ session }: { session: Session | null }) {
   function showParty(id: string) {
     setPeerTarget(null);
     setConversationTarget(null);
+    setCommunityPeer(null);
+    setCommunityGroup(null);
     setPartyTarget(id);
+    setTab("inbox");
+    live.refresh();
+  }
+
+  function openMessage(peerId: string) {
+    setPartyTarget(null);
+    setConversationTarget(null);
+    setCommunityPeer(null);
+    setCommunityGroup(null);
+    setPeerTarget(peerId);
     setTab("inbox");
     live.refresh();
   }
@@ -75,6 +85,17 @@ export function Dashboard({ session }: { session: Session | null }) {
       setTab("go");
       return;
     }
+    if (target.tab === "communities") {
+      setPartyTarget(null);
+      setPeerTarget(null);
+      setConversationTarget(null);
+      setCommunityPeer(target.peerId ?? null);
+      setCommunityGroup(target.communityId ?? null);
+      setTab("communities");
+      return;
+    }
+    setCommunityPeer(null);
+    setCommunityGroup(null);
     setPartyTarget(target.partyId ?? null);
     setPeerTarget(target.peerId ?? null);
     setConversationTarget(target.conversationId ?? null);
@@ -95,6 +116,8 @@ export function Dashboard({ session }: { session: Session | null }) {
                 setPartyTarget(null);
                 setPeerTarget(null);
                 setConversationTarget(null);
+                setCommunityPeer(null);
+                setCommunityGroup(null);
                 setTab("go");
               }}
             >
@@ -207,22 +230,15 @@ export function Dashboard({ session }: { session: Session | null }) {
             />
           )}
           {tab === "communities" && (
-            <section className="dashboard-section preview-card">
-              <div className="preview-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-              </div>
-              <span className="status-pill">Preview</span>
-              <h1>{communitiesCopy.title}</h1>
-              <p>{communitiesCopy.body}</p>
-              <button type="button" className="btn btn-primary" onClick={() => setTab("go")}>
-                Back to Home
-              </button>
-            </section>
+            <CommunitiesPage
+              key={`${communityPeer ?? ""}:${communityGroup ?? "directory"}`}
+              token={token}
+              userId={account?.user_id ?? null}
+              initialPeerId={communityPeer}
+              initialCommunityId={communityGroup}
+              onMessage={openMessage}
+              onParty={showParty}
+            />
           )}
         </main>
         <BottomNavigation
@@ -231,6 +247,8 @@ export function Dashboard({ session }: { session: Session | null }) {
             setPartyTarget(null);
             setPeerTarget(null);
             setConversationTarget(null);
+            setCommunityPeer(null);
+            setCommunityGroup(null);
             if (next === "go") setRevision((value) => value + 1);
             setTab(next);
             window.scrollTo({ top: 0 });

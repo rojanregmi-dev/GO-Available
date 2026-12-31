@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { DiscoveryCard } from "../components/DiscoveryCard";
 import {
   avatarSrc,
@@ -36,17 +36,21 @@ export function ProfilePage({
   onParty,
   account,
   onAccountChange,
+  isSelf = true,
+  actions,
 }: {
   userId: string | null;
   name: string;
   username?: string;
   revision: number;
   signedIn: boolean;
-  onCreate: () => void;
+  onCreate?: () => void;
   token?: string | null;
   onParty?: (id: string) => void;
   account?: GoAccount | null;
   onAccountChange?: (account: GoAccount) => void;
+  isSelf?: boolean;
+  actions?: ReactNode;
 }) {
   const [items, setItems] = useState<DiscoveryListing[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -92,7 +96,7 @@ export function ProfilePage({
   }, [userId, revision]);
 
   useEffect(() => {
-    if (!token) {
+    if (!token || !isSelf) {
       setPersonal([]);
       setParties([]);
       return;
@@ -113,7 +117,7 @@ export function ProfilePage({
     return () => {
       active = false;
     };
-  }, [token, month, revision]);
+  }, [token, month, revision, isSelf]);
 
   const agenda = useMemo(() => {
     const rows: AgendaItem[] = [
@@ -229,7 +233,7 @@ export function ProfilePage({
           {username && <p className="profile-handle">@{username}</p>}
         </div>
 
-        <div className="profile-orbit" aria-label="Posts around your profile">
+        <div className="profile-orbit" aria-label={isSelf ? "Posts around your profile" : "Posts around their profile"}>
           <div className={`profile-avatar ${items.length ? "profile-avatar-live" : ""}`}>
             {photo ? <img src={photo} alt="" /> : initials(label)}
           </div>
@@ -269,32 +273,37 @@ export function ProfilePage({
           </span>
         )}
 
-        <div className="profile-actions">
-          {token && (
-            <>
-              <button className="btn btn-secondary" type="button" onClick={() => setEditing((value) => !value)}>
-                {editing ? "Close editor" : "Edit profile"}
+        {(isSelf || actions) && (
+          <div className="profile-actions">
+            {isSelf && token && (
+              <>
+                <button className="btn btn-secondary" type="button" onClick={() => setEditing((value) => !value)}>
+                  {editing ? "Close editor" : "Edit profile"}
+                </button>
+                <label className="btn btn-secondary profile-photo-btn">
+                  Change photo
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    onChange={(event) => {
+                      void changePhoto(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+              </>
+            )}
+            {isSelf && onCreate && (
+              <button className="btn btn-primary" type="button" onClick={onCreate}>
+                Create a post
               </button>
-              <label className="btn btn-secondary profile-photo-btn">
-                Change photo
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  hidden
-                  onChange={(event) => {
-                    void changePhoto(event.target.files?.[0]);
-                    event.target.value = "";
-                  }}
-                />
-              </label>
-            </>
-          )}
-          <button className="btn btn-primary" type="button" onClick={onCreate}>
-            Create a post
-          </button>
-        </div>
+            )}
+            {!isSelf && actions}
+          </div>
+        )}
 
-        {editing && token && (
+        {isSelf && editing && token && (
           <form className="profile-edit" onSubmit={saveProfile}>
             <label>
               Name
@@ -316,7 +325,7 @@ export function ProfilePage({
         )}
       </div>
 
-      {token && (
+      {isSelf && token && (
         <section className="profile-calendar" aria-label="Personal calendar">
           <div className="profile-calendar-head">
             <button type="button" className="btn btn-secondary" onClick={() => setMonth(addMonths(month, -1))}>
@@ -427,11 +436,13 @@ export function ProfilePage({
         <p className="discovery-empty">Sign in to see your posts circle your profile.</p>
       )}
       {userId && state === "ready" && items.length === 0 && (
-        <p className="discovery-empty">No posts yet. A new post appears here as a bubble.</p>
+        <p className="discovery-empty">
+          {isSelf ? "No posts yet. A new post appears here as a bubble." : "No posts yet."}
+        </p>
       )}
       {state === "error" && (
         <p className="discovery-empty" role="alert">
-          Your posts could not be loaded.
+          {isSelf ? "Your posts could not be loaded." : "Their posts could not be loaded."}
         </p>
       )}
       {selected && (
@@ -442,7 +453,7 @@ export function ProfilePage({
             saved={false}
             onSave={() => undefined}
             join={
-              token && selected.mode === "ACTIVITY" ? (
+              isSelf && token && selected.mode === "ACTIVITY" ? (
                 <button
                   className="btn btn-primary"
                   type="button"

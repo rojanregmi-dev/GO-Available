@@ -20,7 +20,7 @@ Built as a clean multi-service system: a **React + TypeScript** web client backe
 4. **Coordinate the meetup.** Approved guests can read earlier messages and use **Make a plan** to suggest a time or place. The inbox shows the latest message and an unread count. Open the chat to see who is online and whether your message was delivered or read.
 5. **Fill a cancellation.** A third person chooses **Join waitlist** on the full game. When a guest leaves, they lose chat access and the host can accept a replacement into the same chat. **Close post** stops new requests and approvals while preserving chat for current members.
 
-For a one-on-one conversation, search for a username in **Messages** and send a friend request. Once the other person accepts, either friend can open the chat.
+For a one-on-one conversation, search for a username in **Communities**, open that member’s profile, and send a friend request. After they accept, **Message** on their profile opens the chat.
 
 ## Architecture
 
@@ -99,7 +99,7 @@ flowchart LR
 | Web UI | Redesigned | Directory-style desktop & mobile layout, horizontal listing cards, structured post/profile/chat views |
 | Web distance filter & map | Not yet wired | Home refreshes on focus and every 30s without viewer coordinates; map view is illustrative |
 | Notifications | Working locally | In-app inbox for friend, party, and message updates. New kinds reuse the same store. |
-| Communities | Preview | Navigation placeholder |
+| Communities | Working locally | Username search, member profiles, named group circles, group chat, friend requests, and Message after you are friends |
 | Monitoring and performance | Verified locally | [Metrics, tracing, retry worker and Locust results](docs/OBSERVABILITY.md). Sentry and external alert delivery require configuration. |
 | Hosted staging, iOS, push | Planned | Documented in [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) and [Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) |
 

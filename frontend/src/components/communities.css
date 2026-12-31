@@ -1,0 +1,90 @@
+.community-profile {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.community-back {
+  justify-self: start;
+}
+
+.community-person-link {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  flex: 1 1 12rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.message-panel .community-person-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: inherit;
+}
+
+.message-panel .community-person-link:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.community-profile .profile-panel {
+  max-width: none;
+}
+
+.community-group {
+  margin-top: 0;
+}
+
+.community-circles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.15rem;
+}
+
+.message-panel .community-circle {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  width: 5.4rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.message-panel .community-circle:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.community-circle-avatar {
+  width: 4.15rem;
+  height: 4.15rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--brand);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.05rem;
+  box-shadow: var(--shadow-xs);
+}
+
+.community-circle-name {
+  max-width: 5.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}

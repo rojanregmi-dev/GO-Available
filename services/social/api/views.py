@@ -7,6 +7,9 @@ from rest_framework.response import Response
 
 from api.dependencies import DependencyUnavailable, get_caller
 from api.serializers import (
+    CommunityAccessResponse,
+    CommunityNameRequest,
+    CommunityResponse,
     DecisionRequest,
     NotificationInboxResponse,
     NotificationIngestRequest,
@@ -15,6 +18,7 @@ from api.serializers import (
     PermissionResponse,
     RelationshipResponse,
 )
+from api.services import communities as groups
 from api.services import notifications as notices
 from api.services import relationships as service
 
@@ -80,6 +84,72 @@ def messaging_permission(request, peer_id):
         raise PermissionDenied("Messaging service credentials are required.")
     caller = get_caller(request)
     return Response(service.messaging_permission(caller.user_id, peer_id))
+
+
+@extend_schema(methods=["GET"], auth=BEARER, responses=CommunityResponse(many=True))
+@extend_schema(
+    methods=["POST"],
+    auth=BEARER,
+    request=CommunityNameRequest,
+    responses={201: CommunityResponse},
+)
+@api_view(["GET", "POST"])
+def communities(request):
+    caller = get_caller(request)
+    if request.method == "GET":
+        return Response(
+            CommunityResponse(groups.list_communities(caller.user_id), many=True).data
+        )
+    payload = CommunityNameRequest(data=request.data)
+    payload.is_valid(raise_exception=True)
+    community = groups.create_community(caller, payload.validated_data["name"])
+    return Response(CommunityResponse(community).data, status=201)
+
+
+@extend_schema(
+    auth=[{"bearerAuth": [], "messagingKey": []}],
+    responses=CommunityAccessResponse,
+)
+@api_view(["GET"])
+def community_messaging_access(request, community_id):
+    key = settings.SOCIAL_MESSAGING_KEY
+    if not key:
+        raise DependencyUnavailable("Messaging integration is unavailable.")
+    if not constant_time_compare(key, request.headers.get("X-Messaging-Key", "")):
+        raise PermissionDenied("Messaging service credentials are required.")
+    return Response(groups.community_access(get_caller(request).user_id, community_id))
+
+
+@extend_schema(auth=BEARER, responses=CommunityResponse)
+@api_view(["GET"])
+def community_detail(request, community_id):
+    caller = get_caller(request)
+    return Response(
+        CommunityResponse(groups.get_community(caller.user_id, community_id)).data
+    )
+
+
+@extend_schema(
+    auth=BEARER,
+    request=PeerRequest,
+    responses={200: CommunityResponse, 201: CommunityResponse},
+)
+@api_view(["POST"])
+def community_members(request, community_id):
+    caller = get_caller(request)
+    payload = PeerRequest(data=request.data)
+    payload.is_valid(raise_exception=True)
+    community, created = groups.add_member(
+        caller, community_id, payload.validated_data["peer_user_id"]
+    )
+    return Response(CommunityResponse(community).data, status=201 if created else 200)
+
+
+@extend_schema(auth=BEARER, request=None, responses={204: None})
+@api_view(["POST"])
+def community_leave(request, community_id):
+    groups.leave_community(get_caller(request).user_id, community_id)
+    return Response(status=204)
 
 
 def _ingest_key(request):

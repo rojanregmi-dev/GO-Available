@@ -62,6 +62,46 @@ class NotificationInboxResponse(serializers.Serializer):
     items = NotificationResponse(many=True)
 
 
+class CommunityNameRequest(serializers.Serializer):
+    name = serializers.CharField(max_length=40)
+
+
+class CommunityMemberResponse(serializers.Serializer):
+    user_id = serializers.UUIDField()
+    joined_at = serializers.DateTimeField()
+
+
+class CommunityResponse(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    owner_user_id = serializers.UUIDField()
+    member_count = serializers.IntegerField()
+    created_at = serializers.DateTimeField()
+    members = CommunityMemberResponse(many=True, required=False)
+
+    def to_representation(self, record):
+        data = {
+            "id": str(record.id),
+            "name": record.name,
+            "owner_user_id": str(record.owner_user_id),
+            "member_count": getattr(record, "member_count", record.members.count()),
+            "created_at": record.created_at.isoformat(),
+        }
+        rows = getattr(record, "member_rows", None)
+        if rows is not None:
+            data["members"] = [
+                {"user_id": str(row.user_id), "joined_at": row.joined_at.isoformat()}
+                for row in rows
+            ]
+        return data
+
+
+class CommunityAccessResponse(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    member_ids = serializers.ListField(child=serializers.UUIDField())
+
+
 class NotificationIngestRequest(serializers.Serializer):
     recipient_user_id = serializers.UUIDField()
     actor_user_id = serializers.UUIDField(required=False, allow_null=True)

@@ -13,7 +13,11 @@ from rest_framework.exceptions import (
 
 from goa_runtime.notifications import emit_notification
 
-from api.dependencies import get_messaging_permission, get_party_access
+from api.dependencies import (
+    get_community_access,
+    get_messaging_permission,
+    get_party_access,
+)
 from api.live import notify
 from api.models import Conversation, Message
 
@@ -35,6 +39,10 @@ def conversation_for(caller, conversation_id):
         raise NotFound("Conversation not found.")
     if thread.listing_id is not None:
         sync_admissions(thread, get_party_access(caller, thread.listing_id))
+    elif thread.community_id is not None:
+        access = get_community_access(caller, thread.community_id)
+        thread.authorized_members = [UUID(user) for user in access["member_ids"]]
+        thread.community_name = access.get("name")
     elif caller.user_id not in (thread.first_user_id, thread.second_user_id):
         raise NotFound("Conversation not found.")
     return thread
@@ -45,6 +53,14 @@ def open_party_conversation(caller, listing_id):
     thread, _created = Conversation.objects.get_or_create(listing_id=listing_id)
     sync_admissions(thread, party)
     return thread, party
+
+
+def open_community_conversation(caller, community_id):
+    access = get_community_access(caller, community_id)
+    thread, _created = Conversation.objects.get_or_create(community_id=community_id)
+    thread.authorized_members = [UUID(user) for user in access["member_ids"]]
+    thread.community_name = access.get("name")
+    return thread, access
 
 
 def open_conversation(caller, peer_id):
@@ -80,7 +96,7 @@ def send_message(
     kind=Message.Kind.TEXT,
     payload=None,
 ):
-    if conversation.listing_id is None:
+    if conversation.listing_id is None and conversation.community_id is None:
         peer_id = conversation.other_participant(caller.user_id)
         if get_messaging_permission(caller, peer_id).blocked:
             raise PermissionDenied("You cannot send a message in this conversation.")
@@ -128,6 +144,11 @@ def notify_message(sender_id, thread, message):
     }
     if thread.listing_id is not None:
         payload["listing_id"] = str(thread.listing_id)
+    if thread.community_id is not None:
+        payload["community_id"] = str(thread.community_id)
+        payload["title"] = getattr(thread, "community_name", None) or payload.get(
+            "title"
+        )
     if message.kind == Message.Kind.PLAN_CARD and message.payload:
         payload["title"] = message.payload.get("title") or preview
         if message.payload.get("place"):
@@ -146,7 +167,7 @@ def notify_message(sender_id, thread, message):
 
 
 def audience(thread):
-    if thread.listing_id is None:
+    if thread.listing_id is None and thread.community_id is None:
         return [thread.first_user_id, thread.second_user_id]
     return thread.authorized_members
 

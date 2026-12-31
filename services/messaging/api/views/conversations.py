@@ -9,6 +9,7 @@ from api.conversations.service import (
     conversation_for,
     conversations_for,
     open_conversation,
+    open_community_conversation,
     open_party_conversation,
     page_before,
     send_message,
@@ -56,6 +57,13 @@ class PartyInfo(serializers.Serializer):
 class PartyConversationResponse(serializers.Serializer):
     id = serializers.UUIDField()
     party = PartyInfo()
+
+
+class CommunityConversationResponse(serializers.Serializer):
+    id = serializers.UUIDField()
+    community_id = serializers.UUIDField()
+    name = serializers.CharField()
+    member_ids = serializers.ListField(child=serializers.UUIDField())
 
 
 class SendMessageRequest(serializers.Serializer):
@@ -175,3 +183,21 @@ def plans(request, conversation_id):
 def party_conversation(request, listing_id):
     thread, party = open_party_conversation(get_caller(request), listing_id)
     return Response(PartyConversationResponse({"id": thread.pk, "party": party}).data)
+
+
+@extend_schema(
+    auth=[{"bearerAuth": []}], request=None, responses=CommunityConversationResponse
+)
+@api_view(["POST"])
+def community_conversation(request, community_id):
+    thread, access = open_community_conversation(get_caller(request), community_id)
+    return Response(
+        CommunityConversationResponse(
+            {
+                "id": thread.pk,
+                "community_id": community_id,
+                "name": access["name"],
+                "member_ids": access["member_ids"],
+            }
+        ).data
+    )

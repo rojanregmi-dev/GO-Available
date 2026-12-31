@@ -55,6 +55,20 @@ test("only people lookups translate a missing record to an empty list", async (t
   await assert.rejects(messaging.openConversation("test", "peer"), /Missing/);
 });
 
+test("Social owns named community groups", async (t) => {
+  const calls = mockRequests(t, () => Response.json({ id: "group", name: "Saturday crew" }));
+  await social.createCommunity("test", "Saturday crew");
+  await social.addCommunityMember("test", "group", "peer");
+  await social.leaveCommunity("test", "group");
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [
+    ["POST", "/social-api/api/v1/social/communities"],
+    ["POST", "/social-api/api/v1/social/communities/group/members"],
+    ["POST", "/social-api/api/v1/social/communities/group/leave"],
+  ]);
+  assert.deepEqual(calls[0].data, { name: "Saturday crew" });
+  assert.deepEqual(calls[1].data, { peer_user_id: "peer" });
+});
+
 test("Social owns friendship decisions and blocks, including empty responses", async (t) => {
   const calls = mockRequests(t, () => new Response(null, { status: 204 }));
   await social.decideFriendship("test", "request", true);
@@ -91,10 +105,12 @@ test("party requests go to Discovery and chat goes to Messaging", async (t) => {
   await parties.requestToJoin("test", "listing");
   await parties.openPartyChat("test", "listing");
   await messaging.openConversation("test", "peer");
+  await messaging.openCommunityChat("test", "crew");
   assert.deepEqual(calls.map(({ url }) => url), [
     "/discovery-api/api/v1/discovery/listings/listing/join-requests",
     "/messaging-api/api/v1/messaging/parties/listing/conversation",
     "/messaging-api/api/v1/messaging/conversations",
+    "/messaging-api/api/v1/messaging/communities/crew/conversation",
   ]);
   assert.deepEqual(calls[2].data, { peer_user_id: "peer" });
 });
@@ -146,6 +162,33 @@ test("Social owns the notification inbox and new kinds keep a fallback label", a
       payload: { listing_id: "party" },
     }),
     { tab: "inbox", parties: true, partyId: "party" },
+  );
+  assert.deepEqual(
+    notifications.noticeTarget({
+      kind: "FRIEND_REQUEST",
+      subject_id: "rel",
+      actor_user_id: "alex",
+      payload: { peer_user_id: "alex" },
+    }),
+    { tab: "communities", peerId: "alex" },
+  );
+  assert.deepEqual(
+    notifications.noticeTarget({
+      kind: "COMMUNITY_ADDED",
+      subject_id: "crew",
+      actor_user_id: "alex",
+      payload: { title: "Saturday crew" },
+    }),
+    { tab: "communities", communityId: "crew" },
+  );
+  assert.deepEqual(
+    notifications.noticeTarget({
+      kind: "MESSAGE",
+      subject_id: "chat",
+      actor_user_id: "alex",
+      payload: { community_id: "crew", conversation_id: "chat" },
+    }),
+    { tab: "communities", communityId: "crew" },
   );
 });
 

@@ -5,6 +5,7 @@ export type NoticePayload = {
   place?: string;
   preview?: string;
   listing_id?: string;
+  community_id?: string;
   conversation_id?: string;
   peer_user_id?: string;
 };
@@ -23,6 +24,7 @@ export type NoticeInbox = { unread: number; items: Notice[] };
 
 export type NoticeTarget =
   | { tab: "inbox"; parties?: boolean; partyId?: string; peerId?: string; conversationId?: string }
+  | { tab: "communities"; peerId?: string; communityId?: string }
   | { tab: "go" };
 
 const social =
@@ -50,6 +52,10 @@ const COPY: Record<string, Copy> = {
   FRIEND_DECLINED: {
     title: "Friend request declined",
     body: (_notice, actor) => `${actor} declined your friend request.`,
+  },
+  COMMUNITY_ADDED: {
+    title: "Added to a group",
+    body: (notice, actor) => `${actor} added you to ${notice.payload.title || "a group"}.`,
   },
   JOIN_REQUEST: {
     title: "Join request",
@@ -109,10 +115,15 @@ export function noticeTarget(notice: Notice): NoticeTarget {
   const listingId = notice.payload.listing_id || (notice.kind.startsWith("JOIN_") || notice.kind.startsWith("PARTY_")
     ? notice.subject_id || undefined
     : undefined);
-  if (notice.kind === "FRIEND_ACCEPTED") {
-    return { tab: "inbox", peerId: notice.payload.peer_user_id || notice.actor_user_id || undefined };
+  if (notice.kind.startsWith("FRIEND_")) {
+    return { tab: "communities", peerId: notice.payload.peer_user_id || notice.actor_user_id || undefined };
   }
-  if (notice.kind.startsWith("FRIEND_")) return { tab: "inbox" };
+  if (notice.kind === "COMMUNITY_ADDED") {
+    return { tab: "communities", communityId: notice.subject_id || undefined };
+  }
+  if (notice.payload.community_id) {
+    return { tab: "communities", communityId: notice.payload.community_id };
+  }
   if (listingId) return { tab: "inbox", parties: true, partyId: listingId };
   if (notice.payload.conversation_id || notice.kind === "MESSAGE" || notice.kind === "PLAN") {
     return {
