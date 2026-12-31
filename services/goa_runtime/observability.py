@@ -71,7 +71,6 @@ def scrub(event, hint):
     for field in ("request", "user", "extra", "breadcrumbs", "contexts", "logentry"):
         event.pop(field, None)
     for exc in event.get("exception", {}).get("values", []):
-        exc.pop("value", None)
         for frame in exc.get("stacktrace", {}).get("frames", []):
             frame.pop("vars", None)
     return event
@@ -81,14 +80,24 @@ def scrub(event, hint):
 def tracker():
     if os.getenv("SENTRY_DSN"):
         import sentry_sdk
+        from sentry_sdk.integrations.django import DjangoIntegration
+        from sentry_sdk.integrations.logging import LoggingIntegration
 
+        debug = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
         sentry_sdk.init(
             dsn=os.environ["SENTRY_DSN"],
-            default_integrations=False,
-            auto_enabling_integrations=False,
-            send_default_pii=False,
-            include_local_variables=False,
+            data_collection={
+                "user_info": False,
+                "http_bodies": [],
+                "stack_frame_variables": False,
+            },
+            traces_sample_rate=1.0 if debug else 0.1,
             before_send=scrub,
+            environment="development" if debug else "production",
+            integrations=[
+                DjangoIntegration(),
+                LoggingIntegration(event_level=None),
+            ],
         )
         return sentry_sdk
 
@@ -97,6 +106,8 @@ class Observe(MiddlewareMixin):
     def __init__(self, get_response):
         super().__init__(get_response)
         self.sdk = tracker()
+        if self.sdk:
+            self.sdk.set_tag("service", settings.SERVICE_NAME)
 
     def process_exception(self, request, exception):
         if self.sdk:

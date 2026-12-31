@@ -98,9 +98,6 @@ flowchart LR
 | Party chat & live inbox | Working locally & in CI | Shared group chat, admission replay, WebSocket updates, delivery/read receipts, HTTP polling fallback |
 | Web UI | Redesigned | Directory-style desktop & mobile layout, horizontal listing cards, structured post/profile/chat views |
 | Web distance filter & map | Not yet wired | Home refreshes on focus and every 30s without viewer coordinates; map view is illustrative |
-| Notifications | Working locally | In-app inbox for friend, party, and message updates. New kinds reuse the same store. |
-| Communities | Working locally | Username search, member profiles, named group circles, group chat, friend requests, and Message after you are friends |
-| Monitoring and performance | Verified locally | [Metrics, tracing, retry worker and Locust results](docs/OBSERVABILITY.md). Sentry and external alert delivery require configuration. |
 | Hosted staging, iOS, push | Planned | Documented in [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) and [Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) |
 
 ## Try the demo
@@ -210,7 +207,7 @@ Open [GO Available](http://127.0.0.1:5173/) in separate browser profiles. Use tw
 
 ## Checks
 
-See the [observability runbook](docs/OBSERVABILITY.md) for the local monitoring stack, worker and repeatable Discovery benchmark.
+See the [observability runbook](docs/OBSERVABILITY.md) for the local monitoring stack, Sentry and alert checks, worker, Discovery benchmark, and mixed chat/write workload.
 
 With PostgreSQL and Redis running locally, use `make check` from the repository root. No hosted account is required. Checks use an isolated rate-limit namespace and default to `redis://127.0.0.1:6379/0`. Set `GOA_TEST_REDIS_URL` to use another test instance.
 
@@ -221,6 +218,8 @@ With PostgreSQL and Redis running locally, use `make check` from the repository 
 | `make account`, `make discovery`, `make social`, `make messaging` | One service |
 | `make web` | Client tests, TypeScript checks, and Vite build |
 | `.venv/bin/python scripts/check_post_chat.py --browser` | Full local workflow from post to waitlist, shared chat, replacement guest and closure |
+| `.venv/bin/python scripts/check_observability.py` | Local Sentry ingest, scrubbed error, and Alertmanager webhook delivery |
+| `.venv/bin/python scripts/bench_mixed.py` | Isolated 90-second mix of reads, listing writes, and party chat |
 
 The [workflow check](scripts/check_post_chat.py) creates and removes four temporary PostgreSQL databases and uses locally signed test accounts. It needs a role with permission to create databases, a Redis executable on PATH or in `.venv/bin` (or `GOA_TEST_REDIS_URL`), and Chrome. Set `GOA_E2E_ADMIN_DATABASE_URL` to override `postgresql:///postgres` or `GOA_CHROME_PATH` to override the macOS Chrome path. Omit `--browser` for the API checks alone.
 
