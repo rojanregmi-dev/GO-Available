@@ -1,3 +1,4 @@
+import { apiFetch } from "./telemetry";
 export async function request<T>(
   token: string,
   url: string,
@@ -7,7 +8,7 @@ export async function request<T>(
   const headers = new Headers(options.headers);
   headers.set("Authorization", `Bearer ${token}`);
   if (options.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(url, { ...options, headers });
+  const response = await apiFetch(url, { ...options, headers });
   if (response.status === 404 && onMissing !== undefined) return onMissing;
   if (!response.ok) {
     const data = await response.json().catch(() => null) as { detail?: unknown } | null;

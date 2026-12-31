@@ -6,6 +6,7 @@ import time
 from functools import lru_cache
 
 import urllib3
+from .observability import trace_headers
 from rest_framework.exceptions import (
     APIException,
     AuthenticationFailed,
@@ -104,6 +105,7 @@ def get_json(origin, path, authorization, dependency, *, headers=None):
                 "Authorization": authorization,
                 "Accept": "application/json",
                 **(headers or {}),
+                **trace_headers(),
             },
             4 * 1024 * 1024 if dependency == "Discovery" else 64 * 1024,
         )

@@ -1,3 +1,4 @@
+import { apiFetch } from "./telemetry";
 import { request } from "./http";
 
 export type GoAccount = {
@@ -34,12 +35,12 @@ export async function ensureAccount(token: string, email: string, displayName: s
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
   };
-  const current = await fetch(`${accountApiBase()}/api/v1/account/me`, { headers });
+  const current = await apiFetch(`${accountApiBase()}/api/v1/account/me`, { headers });
   if (current.ok) return (await current.json()) as GoAccount;
   if (current.status !== 404) throw new Error("Your GO account could not be loaded.");
 
   const username = usernameFromEmail(email);
-  const created = await fetch(`${accountApiBase()}/api/v1/account`, {
+  const created = await apiFetch(`${accountApiBase()}/api/v1/account`, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -48,7 +49,7 @@ export async function ensureAccount(token: string, email: string, displayName: s
     }),
   });
   if (created.status === 409) {
-    const retry = await fetch(`${accountApiBase()}/api/v1/account`, {
+    const retry = await apiFetch(`${accountApiBase()}/api/v1/account`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -89,7 +90,7 @@ export function updateAccount(
 export async function uploadAvatar(token: string, file: File) {
   const body = new FormData();
   body.append("avatar", file);
-  const response = await fetch(`${accountApiBase()}/api/v1/account/me/avatar`, {
+  const response = await apiFetch(`${accountApiBase()}/api/v1/account/me/avatar`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body,

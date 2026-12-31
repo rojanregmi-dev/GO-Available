@@ -127,3 +127,7 @@ USER_WRITE_PER_MINUTE = int(os.getenv("USER_WRITE_PER_MINUTE", "120"))
 
 WS_CONNECT_PER_MINUTE = int(os.getenv("WS_CONNECT_PER_MINUTE", "120"))
 WS_FRAMES_PER_MINUTE = int(os.getenv("WS_FRAMES_PER_MINUTE", "60"))
+
+LOGGING["formatters"]["json"] = {"()": "goa_runtime.observability.JsonLog"}
+LOGGING["handlers"]["console"]["formatter"] = "json"
+MIDDLEWARE.insert(0, "goa_runtime.observability.Observe")

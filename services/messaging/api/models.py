@@ -107,3 +107,12 @@ class Receipt(models.Model):
                 fields=["user_id", "message"], name="one_receipt_per_recipient"
             )
         ]
+
+
+class WakeupRetry(models.Model):
+    """Durable retry queue for failed inbox invalidations. Never store message text."""
+
+    recipients = models.JSONField()
+    event = models.JSONField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    due = models.DateTimeField(db_index=True)

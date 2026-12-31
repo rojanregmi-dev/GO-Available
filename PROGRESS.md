@@ -421,3 +421,10 @@ Create a real post from the Post tab. It is stored by Discovery and shown as a b
 - Account now owns the profile picture and personal calendar. The Profile tab can edit the display name and username, upload a JPEG, PNG, or WebP picture, and keep plans, events, and meetings on a month calendar. Hosted and accepted activities from Discovery appear on the same days.
 - Applied Account migration `0004` to the local `goa_account` database and restarted Account on `127.0.0.1:8010`. `make account` passed 48 tests. The web client tests and production build passed.
 - An isolated local issuer, Account, Discovery, and Vite session verified name edit, photo upload, hosted activity on the calendar, adding a personal plan, and removing a personal entry. Hosted Google sign-in was later restored after the paused Supabase project was resumed and the Google client secret in Auth was corrected.
+
+## Observability and Discovery performance
+
+- Added correlated JSON request logs, opt-in Sentry, UDP metrics, Prometheus rules and readiness probes. Added a Messaging worker for failed Redis wakeups. Applied local Discovery and Messaging migrations 0005.
+- Moved time, radius and nearest-first selection into SQL. Verified the optional GiST index and date-line lookup in a temporary PostGIS container. The [runbook](docs/OBSERVABILITY.md) records the 10,000-listing comparison. Combined p95 moved from 36 to 24 ms across two short local runs.
+- Passed 120 backend and 9 frontend tests, production build, schema checks and isolated HTTPS, WSS and three-browser checks. Prometheus validated eight rules and all four local readiness probes passed. Verified backend error scrubbing in memory. No hosted Sentry event or external alert was sent.
+- No new teach-back recorded. Review how a request ID links service logs. Next configure staging DSNs and an alert receiver, check a controlled error and run a longer mixed workload with chat and writes.

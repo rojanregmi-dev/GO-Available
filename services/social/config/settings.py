@@ -123,3 +123,7 @@ HTTP_IP_PER_MINUTE = int(os.getenv("HTTP_IP_PER_MINUTE", "3000"))
 
 USER_READ_PER_MINUTE = int(os.getenv("USER_READ_PER_MINUTE", "600"))
 USER_WRITE_PER_MINUTE = int(os.getenv("USER_WRITE_PER_MINUTE", "120"))
+
+LOGGING["formatters"]["json"] = {"()": "goa_runtime.observability.JsonLog"}
+LOGGING["handlers"]["console"]["formatter"] = "json"
+MIDDLEWARE.insert(0, "goa_runtime.observability.Observe")

@@ -99,7 +99,8 @@ flowchart LR
 | Web UI | Redesigned | Directory-style desktop & mobile layout, horizontal listing cards, structured post/profile/chat views |
 | Web distance filter & map | Not yet wired | Home refreshes on focus and every 30s without viewer coordinates; map view is illustrative |
 | Communities & Notifications | Preview | Navigation placeholders |
-| Hosted staging, iOS, push, Sentry, load tests | Planned | Documented in [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) and [Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) |
+| Monitoring and performance | Verified locally | [Metrics, tracing, retry worker and Locust results](docs/OBSERVABILITY.md). Sentry and external alert delivery require configuration. |
+| Hosted staging, iOS, push | Planned | Documented in [staging checks](docs/HOSTED_PARTY_CHAT.md#staging-check) and [Account readiness](docs/ACCOUNT_SERVICE_PRODUCTION_READINESS.md) |
 
 ## Try the demo
 
@@ -206,6 +207,8 @@ Open [GO Available](http://127.0.0.1:5173/) in separate browser profiles. Use tw
 </details>
 
 ## Checks
+
+See the [observability runbook](docs/OBSERVABILITY.md) for the local monitoring stack, worker and repeatable Discovery benchmark.
 
 With PostgreSQL and Redis running locally, use `make check` from the repository root. No hosted account is required. Checks use an isolated rate-limit namespace and default to `redis://127.0.0.1:6379/0`. Set `GOA_TEST_REDIS_URL` to use another test instance.
 

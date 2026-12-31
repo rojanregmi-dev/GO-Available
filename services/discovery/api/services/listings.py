@@ -5,11 +5,14 @@ import math
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, transaction, connection
+from django.db.models import FloatField
+from django.db.models.expressions import RawSQL
+from django.db.models.functions import Radians, Sin, Cos, ASin, Least, Sqrt
 from django.db.models import F, Q
 
 from api.clock import now as clock_now
-from api.geo import bounding_box, haversine_meters
+from api.geo import bounding_box, EARTH_RADIUS_METERS
 from api.models import DiscoveryIdentity, Listing, ViewerLocation
 from api.party_events import notify_party
 from api.validation import (
@@ -207,33 +210,66 @@ def list_feed(
         listings = listings.filter(
             Q(title__icontains=cleaned_query) | Q(place__icontains=cleaned_query)
         )
-    if latitude is not None and radius_meters is not None:
-        south, north, west, east = bounding_box(latitude, longitude, radius_meters)
-        listings = listings.filter(latitude__gte=south, latitude__lte=north)
-        if west <= east:
-            listings = listings.filter(longitude__gte=west, longitude__lte=east)
-        else:
-            listings = listings.filter(Q(longitude__gte=west) | Q(longitude__lte=east))
+    local = current.astimezone(zone)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow = midnight + timedelta(days=1)
+    if period == "NOW":
+        listings = listings.filter(starts_at__lte=current)
+    elif period == "TODAY":
+        listings = listings.filter(starts_at__lt=tomorrow)
+    elif period == "TONIGHT":
+        listings = listings.filter(
+            starts_at__gt=current,
+            starts_at__gte=midnight.replace(hour=17),
+            starts_at__lt=tomorrow,
+        )
+    else:
+        listings = listings.filter(starts_at__lte=current + timedelta(days=7))
 
-    rows = []
-    for listing in listings.order_by("starts_at")[: settings.DISCOVERY_CANDIDATE_LIMIT]:
-        item_period = period_for(listing, current, zone)
-        if not period_matches(item_period, period):
-            continue
-        distance = None
-        if latitude is not None:
-            distance = haversine_meters(
-                latitude, longitude, listing.latitude, listing.longitude
-            )
-            if radius_meters is not None and distance > radius_meters:
-                continue
-        rows.append((listing, item_period, distance))
-        if len(rows) >= settings.DISCOVERY_FEED_LIMIT:
-            break
-
+    order = ["starts_at", "id"]
     if latitude is not None:
-        rows.sort(key=lambda row: (row[2], row[0].starts_at))
-    return rows
+        spatial = settings.DISCOVERY_POSTGIS and connection.vendor == "postgresql"
+        if spatial:
+            point = "ST_SetSRID(ST_MakePoint(longitude,latitude),4326)::geography"
+            center = "ST_SetSRID(ST_MakePoint(%s,%s),4326)::geography"
+            if radius_meters is not None:
+                listings = listings.extra(
+                    where=[f"ST_DWithin({point},{center},%s,false)"],
+                    params=[longitude, latitude, radius_meters],
+                )
+            distance = RawSQL(
+                f"ST_Distance({point},{center},false)",
+                [longitude, latitude],
+                output_field=FloatField(),
+            )
+        else:
+            if radius_meters is not None:
+                south, north, west, east = bounding_box(
+                    latitude, longitude, radius_meters
+                )
+                listings = listings.filter(latitude__gte=south, latitude__lte=north)
+                if west <= east:
+                    listings = listings.filter(longitude__gte=west, longitude__lte=east)
+                else:
+                    listings = listings.filter(
+                        Q(longitude__gte=west) | Q(longitude__lte=east)
+                    )
+            lat = Radians(F("latitude"))
+            chord = (
+                Sin((lat - math.radians(latitude)) / 2) ** 2.0
+                + math.cos(math.radians(latitude))
+                * Cos(lat)
+                * Sin(Radians(F("longitude") - float(longitude)) / 2) ** 2.0
+            )
+            distance = 2 * EARTH_RADIUS_METERS * ASin(Sqrt(Least(chord, 1.0)))
+        listings = listings.annotate(distance=distance)
+        if radius_meters is not None and not spatial:
+            listings = listings.filter(distance__lte=radius_meters)
+        order.insert(0, "distance")
+    return [
+        (row, period_for(row, current, zone), getattr(row, "distance", None))
+        for row in listings.order_by(*order)[: settings.DISCOVERY_FEED_LIMIT]
+    ]
 
 
 def list_profile(user_id, zone=None):
@@ -275,14 +311,6 @@ def period_for(listing, current, zone=None):
     if start <= current + timedelta(days=7):
         return "THIS_WEEK"
     return "LATER"
-
-
-def period_matches(item_period, requested):
-    if requested == "THIS_WEEK":
-        return item_period in {"NOW", "TODAY", "TONIGHT", "THIS_WEEK"}
-    if requested == "TODAY":
-        return item_period in {"NOW", "TODAY", "TONIGHT"}
-    return item_period == requested
 
 
 def _owned_listing(supabase_user_id, listing_id, *, lock=False):

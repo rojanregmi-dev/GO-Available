@@ -1,0 +1,22 @@
+name: goa-monitoring
+services:
+  statsd:
+    image: prom/statsd-exporter:v0.28.0
+    command: ["--statsd.mapping-config=/etc/statsd.yml"]
+    volumes: ["./statsd.yml:/etc/statsd.yml:ro"]
+    ports: ["127.0.0.1:9125:9125/udp"]
+  blackbox:
+    image: prom/blackbox-exporter:v0.26.0
+    command: ["--config.file=/etc/blackbox.yml"]
+    volumes: ["./blackbox.yml:/etc/blackbox.yml:ro"]
+    extra_hosts:
+      - "account:host-gateway"
+      - "discovery:host-gateway"
+      - "social:host-gateway"
+      - "messaging:host-gateway"
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - "./prometheus.yml:/etc/prometheus/prometheus.yml:ro"
+      - "./rules.yml:/etc/prometheus/rules.yml:ro"

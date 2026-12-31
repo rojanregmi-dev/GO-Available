@@ -1,0 +1,157 @@
+"""Correlate service calls without logging URLs, bodies, tokens or peer identities."""
+
+from contextlib import suppress
+import json
+import logging
+import os
+import re
+import socket
+import time
+from contextvars import ContextVar
+from functools import lru_cache
+from uuid import uuid4
+
+from django.conf import settings
+from django.db import connection
+from django.utils.deprecation import MiddlewareMixin
+
+request_id = ContextVar("request_id", default=None)
+span = ContextVar("span", default=None)
+log = logging.getLogger("api.requests")
+
+
+def trace_headers():
+    if not request_id.get():
+        return {}
+    return {"X-Request-ID": request_id.get(), "X-Parent-Span": span.get()}
+
+
+class JsonLog(logging.Formatter):
+    def format(self, record):
+        data = dict(
+            service=settings.SERVICE_NAME,
+            level=record.levelname,
+            timestamp=record.created,
+            request_id=request_id.get(),
+            span=span.get(),
+            logger=record.name,
+        )
+        if hasattr(record, "fields"):
+            data.update(record.fields)
+        else:
+            # Framework messages can contain untrusted URLs and database values.
+            data["event"] = (
+                str(record.msg) if record.name.startswith("api") else record.name
+            )
+        if record.exc_info and record.exc_info[0]:
+            data["exception"] = record.exc_info[0].__name__
+        return json.dumps(data)
+
+
+@lru_cache(maxsize=1)
+def sender(host, port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.connect((host, port))
+    sock.setblocking(False)
+    return sock
+
+
+def metric(name, value=1, kind="c"):
+    host = os.getenv("STATSD_HOST")
+    if host:
+        try:
+            sender(host, int(os.getenv("STATSD_PORT", "9125"))).send(
+                f"goa.{settings.SERVICE_NAME}.{name}:{value}|{kind}".encode()
+            )
+        except (OSError, ValueError):
+            pass
+
+
+def scrub(event, hint):
+    for field in ("request", "user", "extra", "breadcrumbs", "contexts", "logentry"):
+        event.pop(field, None)
+    for exc in event.get("exception", {}).get("values", []):
+        exc.pop("value", None)
+        for frame in exc.get("stacktrace", {}).get("frames", []):
+            frame.pop("vars", None)
+    return event
+
+
+@lru_cache(maxsize=1)
+def tracker():
+    if os.getenv("SENTRY_DSN"):
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=os.environ["SENTRY_DSN"],
+            default_integrations=False,
+            auto_enabling_integrations=False,
+            send_default_pii=False,
+            include_local_variables=False,
+            before_send=scrub,
+        )
+        return sentry_sdk
+
+
+class Observe(MiddlewareMixin):
+    def __init__(self, get_response):
+        super().__init__(get_response)
+        self.sdk = tracker()
+
+    def process_exception(self, request, exception):
+        if self.sdk:
+            with suppress(Exception):
+                self.sdk.capture_exception(
+                    exception,
+                    tags={
+                        "request_id": request_id.get(),
+                        "service": settings.SERVICE_NAME,
+                    },
+                )
+
+    def __call__(self, request):
+        incoming = request.headers.get("X-Request-ID", "")
+        parent = request.headers.get("X-Parent-Span", "")
+        rid = incoming if re.fullmatch("[a-f0-9]{32}", incoming) else uuid4().hex
+        rid_token = request_id.set(rid)
+        span_token = span.set(uuid4().hex[:16])
+        start = time.monotonic()
+        status = 500
+        try:
+            response = self.get_response(request)
+            status = response.status_code
+            response["X-Request-ID"] = rid
+            return response
+        finally:
+            elapsed = round(1000 * (time.monotonic() - start), 2)
+            route = getattr(getattr(request, "resolver_match", None), "route", None)
+            log.info(
+                "http",
+                extra={
+                    "fields": dict(
+                        event="http",
+                        method=request.method,
+                        parent=parent if re.fullmatch("[a-f0-9]{16}", parent) else None,
+                        route=route,
+                        status=status,
+                        duration_ms=elapsed,
+                    )
+                },
+            )
+            metric("latency", elapsed, "ms")
+            metric("requests")
+            metric("errors", int(status >= 500))
+            if request.path == "/api/v1/ready":
+                metric("ready", int(status == 200), "g")
+            if os.getenv("STATSD_HOST") and connection.settings_dict.get(
+                "OPTIONS", {}
+            ).get("pool"):
+                with suppress(Exception):
+                    pool = connection.pool
+                    stats = pool.get_stats()
+                    used = stats["pool_size"] - stats["pool_available"]
+                    metric("pool", round(100 * used / pool.max_size), "g")
+            span.reset(span_token)
+            request_id.reset(rid_token)
+
+    async_capable = False

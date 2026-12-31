@@ -89,6 +89,28 @@ class RuntimeTests(SimpleTestCase):
         self.assertEqual(next_request.status_code, 429)
         self.assertGreater(int(next_request["Retry-After"]), 0)
 
+    def test_trace_id_crosses_service_boundary_without_leaking_between_requests(self):
+        from goa_runtime.observability import trace_headers
+
+        trace = uuid4().hex
+        with patch(
+            "goa_runtime.http.read", return_value=(200, {"user_id": str(uuid4())})
+        ) as read:
+            with patch("goa_runtime.identity.get_json", side_effect=get_json):
+                response = self.client.post(
+                    "/api/v1/messaging/conversations",
+                    {},
+                    format="json",
+                    HTTP_AUTHORIZATION=self.bearer(),
+                    HTTP_X_REQUEST_ID=trace,
+                )
+        self.assertEqual(response["X-Request-ID"], trace)
+        self.assertEqual(read.call_args.args[2]["X-Request-ID"], trace)
+        self.assertEqual(len(read.call_args.args[2]["X-Parent-Span"]), 16)
+        self.assertEqual(trace_headers(), {})
+        bad = self.client.get("/api/v1/health", HTTP_X_REQUEST_ID="untrusted")
+        self.assertRegex(bad["X-Request-ID"], "^[a-f0-9]{32}$")
+
     def test_concurrent_limit_is_atomic(self):
         with ThreadPoolExecutor(max_workers=8) as workers:
             waits = list(

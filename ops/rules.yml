@@ -1,0 +1,24 @@
+groups:
+  - name: goa
+    rules:
+      - record: goa:p95_seconds
+        expr: histogram_quantile(0.95, sum by (le, service) (rate(goa_request_duration_seconds_bucket[5m])))
+      - alert: SlowRequests
+        expr: goa:p95_seconds > 0.5
+        for: 5m
+      - alert: ServerErrors
+        expr: rate(goa_errors_total[5m]) / rate(goa_requests_total[5m]) > 0.01
+        for: 2m
+      - alert: DatabasePoolBusy
+        expr: goa_pool > 85
+        for: 2m
+      - alert: UnexpectedDisconnects
+        expr: increase(goa_abnormal_total[5m]) > 10
+      - alert: RedisUnavailable
+        expr: goa_redis == 0
+        for: 30s
+      - alert: ServiceUnavailable
+        expr: probe_success == 0 or up == 0
+        for: 30s
+      - alert: WakeupsExhausted
+        expr: increase(goa_dropped_total[5m]) > 0
