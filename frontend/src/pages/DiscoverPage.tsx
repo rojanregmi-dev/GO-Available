@@ -48,7 +48,7 @@ export function DiscoverPage({
 
   const [view, setView] = useState<"list" | "map">("list");
   const [feedMode, setFeedMode] = useState<FeedMode>("ALL");
-  const [timeFilter, setTimeFilter] = useState("TODAY");
+  const [timeFilter, setTimeFilter] = useState("THIS_WEEK");
   const [search, setSearch] = useState("");
   const [items, setItems] = useState<DiscoveryListing[]>([]);
   const [selectedId, setSelectedId] = useState("");

@@ -3,6 +3,12 @@
 from datetime import timezone as datetime_timezone
 
 
+def listing_image_path(listing):
+    if not listing.image:
+        return None
+    return f"/api/v1/discovery/listings/{listing.id}/image"
+
+
 def serialize_listing(listing, period, distance_meters, zone=None):
     zone = zone or datetime_timezone.utc
     return {
@@ -17,6 +23,7 @@ def serialize_listing(listing, period, distance_meters, zone=None):
         "period": period,
         "theme": listing.theme,
         "photo": listing.photo,
+        "image_url": listing_image_path(listing),
         "latitude": listing.latitude,
         "longitude": listing.longitude,
         "distance_meters": None if distance_meters is None else round(distance_meters),

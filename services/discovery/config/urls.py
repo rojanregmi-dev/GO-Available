@@ -8,6 +8,7 @@ from api.views import (
     health,
     listing_close,
     listing_create,
+    listing_image,
     listing_item,
     location,
     nearby,
@@ -51,6 +52,11 @@ urlpatterns = [
         "api/v1/discovery/listings/<uuid:listing_id>",
         listing_item,
         name="discovery-listing",
+    ),
+    path(
+        "api/v1/discovery/listings/<uuid:listing_id>/image",
+        listing_image,
+        name="discovery-listing-image",
     ),
     path(
         "api/v1/discovery/listings/<uuid:listing_id>/close",

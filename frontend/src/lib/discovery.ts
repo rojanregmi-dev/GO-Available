@@ -14,6 +14,7 @@ export type DiscoveryListing = {
   period: DiscoveryPeriod;
   theme: string;
   photo: string;
+  image_url?: string | null;
   latitude: number;
   longitude: number;
   distance_meters: number | null;
@@ -26,6 +27,18 @@ export type DiscoveryListing = {
 export function discoveryApiBase() {
   const configured = import.meta.env.VITE_DISCOVERY_API_URL?.trim();
   return (configured || "/discovery-api").replace(/\/$/, "");
+}
+
+export function listingPhotoSrc(
+  item: Pick<DiscoveryListing, "photo" | "image_url">,
+  width = 640,
+) {
+  if (item.image_url) {
+    if (item.image_url.startsWith("http")) return item.image_url;
+    return `${discoveryApiBase()}${item.image_url}`;
+  }
+  if (!item.photo) return "";
+  return `https://images.unsplash.com/photo-${item.photo}?auto=format&fit=crop&w=${width}&q=80`;
 }
 
 export async function fetchDiscoveryFeed(input: {
@@ -79,15 +92,27 @@ export async function createDiscoveryListing(
     capacity?: number;
   },
   clientPostId?: string,
+  image?: File | null,
 ) {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = {};
   if ("token" in auth) headers.Authorization = `Bearer ${auth.token}`;
   else headers["X-Supabase-User-Id"] = auth.devUserId;
   if (clientPostId) headers["Idempotency-Key"] = clientPostId;
+  const payload = { capacity: 8, ...body, filled_count: 0 };
+  let requestBody: BodyInit;
+  if (image) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(payload)) form.append(key, String(value));
+    form.append("image", image);
+    requestBody = form;
+  } else {
+    headers["Content-Type"] = "application/json";
+    requestBody = JSON.stringify(payload);
+  }
   const response = await apiFetch(`${discoveryApiBase()}/api/v1/discovery/listings`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ capacity: 8, ...body, filled_count: 0 }),
+    body: requestBody,
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { detail?: string } | null;
@@ -103,3 +128,4 @@ export async function closeDiscoveryListing(token: string, listingId: string) {
   if (!response.ok) throw new Error("This post could not be closed. Try again.");
   return (await response.json()) as DiscoveryListing;
 }
+

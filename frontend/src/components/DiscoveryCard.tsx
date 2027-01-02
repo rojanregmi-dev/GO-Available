@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { feedTabLabel } from "../lib/labels";
-import type { DiscoveryListing } from "../lib/discovery";
+import { listingPhotoSrc, type DiscoveryListing } from "../lib/discovery";
 
 export function DiscoveryCard({
   item,
@@ -12,9 +13,7 @@ export function DiscoveryCard({
   onSave: () => void;
   join?: React.ReactNode;
 }) {
-  const photo = item.photo
-    ? `https://images.unsplash.com/photo-${item.photo}?auto=format&fit=crop&w=640&q=80`
-    : "";
+  const photo = listingPhotoSrc(item);
   const isNow = item.mode === "ACTIVITY" && item.period === "NOW";
   const isFull = item.mode === "ACTIVITY" && !item.spots_left;
 
@@ -69,7 +68,9 @@ export function DiscoveryCard({
               <circle cx="12" cy="12" r="8.5" />
               <path d="M12 7.5V12l3 2" />
             </svg>
-            <span>{item.time_label}</span>
+            <span>
+              <Countdown startsAt={item.starts_at} fallback={item.time_label} />
+            </span>
           </p>
         </div>
         <div className="discovery-card-footer">
@@ -81,4 +82,28 @@ export function DiscoveryCard({
       </div>
     </article>
   );
+}
+
+function Countdown({ startsAt, fallback }: { startsAt: string; fallback: string }) {
+  const target = new Date(startsAt).getTime();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!Number.isFinite(target) || target <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [target]);
+  const remaining = target - now;
+  if (!Number.isFinite(target) || remaining <= 0) return fallback;
+  return `Starts in ${formatRemaining(remaining)}`;
+}
+
+function formatRemaining(milliseconds: number) {
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
 }

@@ -11,7 +11,7 @@ import {
   type CalendarKind,
   type GoAccount,
 } from "../lib/account";
-import { fetchProfileListings, type DiscoveryListing } from "../lib/discovery";
+import { fetchProfileListings, listingPhotoSrc, type DiscoveryListing } from "../lib/discovery";
 import { listParties, type Party } from "../lib/parties";
 
 type AgendaItem = {
@@ -258,9 +258,9 @@ export function ProfilePage({
                 aria-label={item.title}
                 onClick={() => setSelectedId(item.id)}
               >
-                {item.photo && (
+                {listingPhotoSrc(item, 200) && (
                   <img
-                    src={`https://images.unsplash.com/photo-${item.photo}?auto=format&fit=crop&w=200&q=70`}
+                    src={listingPhotoSrc(item, 200)}
                     alt=""
                     onError={(event) => {
                       event.currentTarget.hidden = true;

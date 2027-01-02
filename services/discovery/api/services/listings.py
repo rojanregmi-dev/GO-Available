@@ -72,10 +72,15 @@ def get_location(supabase_user_id):
 
 
 @transaction.atomic
-def create_listing(supabase_user_id, payload, *, client_post_id=None):
+def create_listing(supabase_user_id, payload, *, client_post_id=None, image=None):
+    fingerprint_payload = dict(payload)
+    if image is not None:
+        image_bytes = image.read()
+        image.seek(0)
+        fingerprint_payload["_image_sha256"] = hashlib.sha256(image_bytes).hexdigest()
     try:
         fingerprint = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, allow_nan=False).encode()
+            json.dumps(fingerprint_payload, sort_keys=True, allow_nan=False).encode()
         ).hexdigest()
     except (TypeError, ValueError) as exc:
         raise ListingError("Request body must contain valid JSON values.") from exc
@@ -89,12 +94,16 @@ def create_listing(supabase_user_id, payload, *, client_post_id=None):
     bind_identity(supabase_user_id, fields["user_id"])
     try:
         with transaction.atomic():
-            return Listing.objects.create(
+            listing = Listing.objects.create(
                 supabase_user_id=supabase_user_id,
                 client_post_id=client_post_id,
                 create_fingerprint=fingerprint,
                 **fields,
             )
+            if image is not None:
+                listing.image = image
+                listing.save(update_fields=["image", "updated_at"])
+            return listing
     except IntegrityError:
         if client_post_id is None:
             raise
