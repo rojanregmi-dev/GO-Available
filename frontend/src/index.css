@@ -162,6 +162,13 @@ body {
   color: #ffffff;
 }
 
+.signin-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--surface);
+}
+
 .signin-card {
   display: flex;
   flex-direction: column;
@@ -171,6 +178,161 @@ body {
   overflow-wrap: anywhere;
   background: var(--surface);
   animation: signin-content-arrive 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.signin-legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 0.88rem;
+}
+
+.signin-card .signin-legal button {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.signin-card .signin-legal button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--brand-hover);
+}
+
+.legal-page {
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dashboard .legal-page {
+  min-height: auto;
+  margin: -0.25rem -0.35rem 0;
+  scroll-margin-top: 4.75rem;
+}
+
+.legal-page-inner {
+  width: min(100%, 42rem);
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 2.5rem) clamp(1.1rem, 4vw, 1.5rem) 4rem;
+}
+
+.legal-back {
+  min-height: 2.4rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.legal-back:hover {
+  background: var(--canvas-subtle);
+}
+
+.legal-kicker {
+  margin: 1.25rem 0 0.35rem;
+  color: var(--brand);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.legal-page h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 5vw, 2.8rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.legal-updated {
+  margin: 0.55rem 0 0;
+  color: var(--ink-tertiary);
+  font-size: 0.9rem;
+}
+
+.legal-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 1.25rem 0 0.25rem;
+}
+
+.legal-toc button {
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.legal-toc button[aria-current="true"] {
+  border-color: transparent;
+  background: var(--brand);
+  color: #fff;
+}
+
+.legal-body section {
+  scroll-margin-top: 5.5rem;
+  padding-top: 1.75rem;
+}
+
+.legal-body h2 {
+  margin: 0 0 0.7rem;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  letter-spacing: -0.03em;
+}
+
+.legal-body h3 {
+  margin: 1.15rem 0 0.4rem;
+  font-size: 1rem;
+}
+
+.legal-body p,
+.legal-body li {
+  color: var(--ink-secondary);
+  font-size: 0.98rem;
+  line-height: 1.6;
+}
+
+.legal-body p {
+  margin: 0 0 0.75rem;
+}
+
+.legal-body ul,
+.legal-body ol {
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.legal-body li + li {
+  margin-top: 0.45rem;
+}
+
+.legal-body strong {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .signin-card h2 {
@@ -409,8 +571,11 @@ body {
     box-shadow: none;
   }
 
-  .signin-card {
+  .signin-panel {
     order: -1;
+  }
+
+  .signin-card {
     padding: 2rem 1.35rem 1.75rem;
     justify-content: start;
   }

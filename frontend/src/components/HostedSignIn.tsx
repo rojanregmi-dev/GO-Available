@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { authClient } from "../lib/auth";
+import type { PolicySection } from "../pages/PoliciesPage";
 
-export function HostedSignIn() {
+export function HostedSignIn({ onOpenPolicy }: { onOpenPolicy: (section: PolicySection) => void }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(Boolean(authClient));
   const [isSigningUp, setIsSigningUp] = useState(false);
@@ -55,6 +56,10 @@ export function HostedSignIn() {
     }
     if (isSigningUp && !dateOfBirth) {
       setError("Enter your date of birth.");
+      return;
+    }
+    if (isSigningUp && !isAtLeast18(dateOfBirth)) {
+      setError("GO Available is for people 18 or older.");
       return;
     }
 
@@ -160,10 +165,26 @@ export function HostedSignIn() {
             </button>
           </form>
           {message && <p className="signin-detail" role="status">{message}</p>}
+          <p className="signin-legal">
+            <button type="button" onClick={() => onOpenPolicy("privacy")}>Privacy Policy</button>
+            <button type="button" onClick={() => onOpenPolicy("age")}>Age</button>
+            <button type="button" onClick={() => onOpenPolicy("rules")}>Rules</button>
+            <button type="button" onClick={() => onOpenPolicy("disclaimer")}>Disclaimer</button>
+          </p>
         </>
       )}
       {!authClient && <p role="alert">Sign-in is currently unavailable.</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   );
+}
+
+function isAtLeast18(value: string) {
+  const born = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(born.getTime())) return false;
+  const today = new Date();
+  let age = today.getFullYear() - born.getFullYear();
+  const month = today.getMonth() - born.getMonth();
+  if (month < 0 || (month === 0 && today.getDate() < born.getDate())) age -= 1;
+  return age >= 18;
 }
