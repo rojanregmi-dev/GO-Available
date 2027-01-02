@@ -7,6 +7,7 @@ import urllib3
 from django.conf import settings
 from django.db import transaction
 
+from .http import DependencyUnavailable, circuit
 from .observability import trace_headers
 
 logger = logging.getLogger(__name__)
@@ -41,25 +42,45 @@ def emit_notification(
         body["subject_id"] = str(subject_id)
 
     def send():
+        breaker = circuit(origin)
         try:
-            response = pool.request(
-                "POST",
-                origin + "/api/v1/social/notifications/ingest",
-                body=json.dumps(body).encode(),
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "X-Notification-Key": key,
-                    **trace_headers(),
-                },
-                redirect=False,
-                retries=False,
-                timeout=urllib3.Timeout(connect=0.4, read=1, total=1.4),
-                pool_timeout=0.25,
-            )
-            if response.status not in (200, 201):
-                logger.warning("Notification ingest deferred")
-        except (urllib3.exceptions.HTTPError, OSError, ValueError):
+            breaker.enter()
+        except DependencyUnavailable:
             logger.warning("Notification ingest deferred")
+            return
+        failed = True
+        try:
+            for attempt in range(2):
+                try:
+                    response = pool.request(
+                        "POST",
+                        origin + "/api/v1/social/notifications/ingest",
+                        body=json.dumps(body).encode(),
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept": "application/json",
+                            "X-Notification-Key": key,
+                            **trace_headers(),
+                        },
+                        redirect=False,
+                        retries=False,
+                        timeout=urllib3.Timeout(connect=0.4, read=1, total=1.4),
+                        pool_timeout=0.25,
+                    )
+                except (urllib3.exceptions.HTTPError, OSError, ValueError):
+                    if attempt:
+                        logger.warning("Notification ingest deferred")
+                        return
+                    continue
+                if response.status in (200, 201, 204):
+                    failed = False
+                    return
+                if response.status < 500:
+                    failed = False
+                    logger.warning("Notification ingest deferred")
+                    return
+            logger.warning("Notification ingest deferred")
+        finally:
+            breaker.finish(failed)
 
     transaction.on_commit(send, robust=True)

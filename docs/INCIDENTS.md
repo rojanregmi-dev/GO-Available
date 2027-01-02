@@ -95,6 +95,13 @@ More than 50 Messaging wakeup retries are waiting.
 2. Inbox reads still reconcile from PostgreSQL, so chat history is intact.
 3. Scale or restart the worker. Do not delete the retry rows by hand.
 
+## Cross-service outage
+
+1. Direct messages can continue when Discovery or Social is down. Party or group chats fail closed.
+2. Messaging inbox sets `parties_available` or `communities_available` to false and keeps direct threads.
+3. Writes that need a live roster or friendship check return `503` and `Retry-After`. Do not bypass those checks.
+4. Notification ingest retries once, then waits for the Social circuit to recover. The original post, friend request, or approval stays committed.
+
 ## CircuitOpen
 
 A service stopped calling a failing dependency.

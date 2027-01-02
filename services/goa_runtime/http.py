@@ -74,6 +74,8 @@ def read(origin, path, headers, limit):
         except (
             urllib3.exceptions.ConnectTimeoutError,
             urllib3.exceptions.NewConnectionError,
+            urllib3.exceptions.ReadTimeoutError,
+            urllib3.exceptions.TimeoutError,
         ):
             if attempt:
                 raise

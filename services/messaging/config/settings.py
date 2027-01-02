@@ -63,8 +63,11 @@ def service_origin(name):
 ACCOUNT_SERVICE_URL = service_origin("ACCOUNT_SERVICE_URL")
 SOCIAL_SERVICE_URL = service_origin("SOCIAL_SERVICE_URL")
 DISCOVERY_SERVICE_URL = service_origin("DISCOVERY_SERVICE_URL")
-SOCIAL_MESSAGING_KEY = os.getenv("SOCIAL_MESSAGING_KEY", "")
-NOTIFICATION_INGEST_KEY = os.getenv("NOTIFICATION_INGEST_KEY", "")
+from goa_runtime.config import require_secret
+
+SOCIAL_MESSAGING_KEY = require_secret("SOCIAL_MESSAGING_KEY", DEBUG)
+NOTIFICATION_INGEST_KEY = require_secret("NOTIFICATION_INGEST_KEY", DEBUG)
+DATA_UPLOAD_MAX_MEMORY_SIZE = 256 * 1024
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
@@ -105,7 +108,11 @@ SUPABASE_JWKS_URL = (
 SUPABASE_JWT_AUDIENCE = os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
 SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "false").lower() == "true"
+if not DEBUG:
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 if os.getenv("DJANGO_TRUST_PROXY_SSL_HEADER", "false").lower() == "true":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
@@ -120,6 +127,7 @@ if not RATE_LIMIT_REDIS_URL and not DEBUG:
     raise ImproperlyConfigured("Set RATE_LIMIT_REDIS_URL or REDIS_URL in production.")
 RATE_LIMIT_NAMESPACE = os.getenv("RATE_LIMIT_NAMESPACE", "goa")
 MIDDLEWARE.append("goa_runtime.limits.RequestLimit")
+MIDDLEWARE.append("goa_runtime.security.Harden")
 
 HTTP_IP_PER_MINUTE = int(os.getenv("HTTP_IP_PER_MINUTE", "3000"))
 

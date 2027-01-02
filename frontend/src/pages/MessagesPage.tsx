@@ -68,7 +68,8 @@ function MessageTabs({
   initialPeerId?: string | null;
   initialConversationId?: string | null;
 }) {
-  const { threads, connected } = useContext(LiveInbox);
+  const { threads, connected, partiesAvailable, communitiesAvailable } =
+    useContext(LiveInbox);
   const total = (groups: boolean) =>
     threads.reduce(
       (count, t) =>
@@ -101,6 +102,16 @@ function MessageTabs({
           {connected ? "Live" : "Checking for updates"}
         </small>
       </div>
+      {!partiesAvailable && (
+        <p className="message-degraded" role="status">
+          Party chats are temporarily unavailable. Direct messages still work.
+        </p>
+      )}
+      {!communitiesAvailable && (
+        <p className="message-degraded" role="status">
+          Group chats are temporarily unavailable. Direct messages still work.
+        </p>
+      )}
       {parties ? (
         <PartyInbox token={token} userId={userId} initialPartyId={target} />
       ) : (

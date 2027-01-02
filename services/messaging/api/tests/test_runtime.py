@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import jwt
+import urllib3
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
@@ -141,6 +142,11 @@ class RuntimeTests(SimpleTestCase):
             self.assertEqual(probe.status_code, 200)
             self.assertEqual(probe["X-Frame-Options"], "DENY")
             self.assertEqual(probe["X-Content-Type-Options"], "nosniff")
+            self.assertEqual(probe["Cache-Control"], "no-store")
+            self.assertEqual(
+                probe["Permissions-Policy"],
+                "camera=(), microphone=(), geolocation=()",
+            )
 
 
 class DependencyTests(SimpleTestCase):
@@ -153,6 +159,16 @@ class DependencyTests(SimpleTestCase):
         return get_json(
             "https://account.example.test", "/me", "Bearer example", "Account"
         )
+
+    def test_read_timeout_retries_once(self):
+        ok = Mock(status=200)
+        ok.read.return_value = b'{"ok":true}'
+        self.request.side_effect = [
+            urllib3.exceptions.ReadTimeoutError(None, "/", "slow"),
+            ok,
+        ]
+        self.assertEqual(self.fetch(), {"ok": True})
+        self.assertEqual(self.request.call_count, 2)
 
     def test_transient_get_retries_once_and_redirects_are_rejected(self):
         ok = Mock(status=200)

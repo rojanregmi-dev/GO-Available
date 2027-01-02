@@ -39,6 +39,7 @@ def inbox_for(caller):
         available = False
 
     communities = set()
+    communities_available = True
     try:
         communities = accessible_communities(caller)
         for community_id in communities:
@@ -49,6 +50,7 @@ def inbox_for(caller):
                     communities.discard(community_id)
     except DependencyUnavailable:
         communities = set()
+        communities_available = False
 
     threads = Conversation.objects.filter(
         Q(first_user_id=caller.user_id)
@@ -70,6 +72,7 @@ def inbox_for(caller):
     }
     return {
         "parties_available": available,
+        "communities_available": communities_available,
         "threads": [
             {
                 "id": t.pk,

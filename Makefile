@@ -29,6 +29,7 @@ $(SERVICES): export ACCOUNT_SERVICE_URL := https://account.example.invalid
 $(SERVICES): export DISCOVERY_SERVICE_URL := https://discovery.example.invalid
 $(SERVICES): export SOCIAL_SERVICE_URL := https://social.example.invalid
 $(SERVICES): export SOCIAL_MESSAGING_KEY := check-only-key
+$(SERVICES): export NOTIFICATION_INGEST_KEY := check-only-notice-key
 
 $(SERVICES):
 	"$(PYTHON)" -m black --check services/$@ services/goa_runtime
