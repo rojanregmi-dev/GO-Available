@@ -96,6 +96,48 @@ class AccountCreateEndpointTests(SupabaseAuthTestMixin, TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def test_create_account_stores_date_of_birth(self):
+        supabase_user_id = uuid.uuid4()
+        client = APIClient()
+
+        response = client.post(
+            "/api/v1/account",
+            {
+                "username": "rojan",
+                "display_name": "Rojan",
+                "date_of_birth": "2001-04-12",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=authorization_header_for(supabase_user_id),
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["date_of_birth"], "2001-04-12")
+        self.assertEqual(
+            str(Account.objects.get(supabase_user_id=supabase_user_id).date_of_birth),
+            "2001-04-12",
+        )
+
+    def test_create_account_rejects_future_date_of_birth(self):
+        supabase_user_id = uuid.uuid4()
+        client = APIClient()
+
+        response = client.post(
+            "/api/v1/account",
+            {
+                "username": "rojan",
+                "display_name": "Rojan",
+                "date_of_birth": "2999-01-01",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=authorization_header_for(supabase_user_id),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            Account.objects.filter(supabase_user_id=supabase_user_id).exists()
+        )
+
     def test_create_account_rejects_username_owned_by_another_account(self):
         existing_supabase_user_id = uuid.uuid4()
         new_supabase_user_id = uuid.uuid4()

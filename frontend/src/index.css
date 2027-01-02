@@ -329,7 +329,8 @@ body {
   font-weight: 600;
 }
 
-.signin-form label[for="account-name"] {
+.signin-form label[for="account-name"],
+.signin-form label[for="account-dob"] {
   animation: signin-content-arrive 200ms ease-out both;
 }
 
@@ -434,7 +435,8 @@ body {
   .signin-hero,
   .signin-intro,
   .signin-card,
-  .signin-form label[for="account-name"] {
+  .signin-form label[for="account-name"],
+  .signin-form label[for="account-dob"] {
     animation: none;
   }
 

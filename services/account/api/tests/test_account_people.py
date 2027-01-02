@@ -29,6 +29,7 @@ class PeopleTests(SupabaseAuthTestMixin, TestCase):
             user_number=100001,
             username="alice",
             display_name="Alice",
+            date_of_birth="2001-04-12",
         )
 
     def test_lookup_requires_authentication(self):

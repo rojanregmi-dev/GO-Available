@@ -8,6 +8,7 @@ class AccountAdmin(admin.ModelAdmin):
     list_display = (
         "username",
         "display_name",
+        "date_of_birth",
         "user_number",
         "user_id",
         "supabase_user_id",
