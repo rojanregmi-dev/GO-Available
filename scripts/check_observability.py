@@ -177,6 +177,8 @@ def main():
             "-d",
             "--force-recreate",
             "prometheus",
+            "statsd",
+            "alertmanager",
         ],
         cwd=ROOT,
         check=True,
@@ -195,6 +197,23 @@ def main():
         time.sleep(0.4)
     else:
         raise AssertionError(managers)
+    with urlopen("http://127.0.0.1:9090/api/v1/rules", timeout=5) as response:
+        rules = json.load(response)
+    names = {
+        rule.get("name")
+        for group in rules.get("data", {}).get("groups", [])
+        for rule in group.get("rules", [])
+    }
+    missing = {
+        "LatencySLOBurn",
+        "ErrorBudgetBurn",
+        "LoadShedding",
+        "TrafficSpike",
+    } - names
+    assert not missing, f"Prometheus is missing SRE alerts: {sorted(missing)}"
+    print(
+        "PASS Prometheus: latency, error-budget, traffic, and shed alerts are loaded."
+    )
     send_controlled_error()
     deliver_alert()
     print(

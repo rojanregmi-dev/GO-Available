@@ -177,3 +177,25 @@ class DependencyTests(SimpleTestCase):
             self.request.return_value.read.return_value = b"{}"
             self.assertEqual(self.fetch(), {})
             self.assertEqual(self.fetch(), {})
+
+
+class GoldenSignalTests(SimpleTestCase):
+    def setUp(self):
+        from goa_runtime import observability
+
+        observability._inflight = 0
+        self.client = APIClient()
+
+    def test_user_traffic_is_shed_when_the_process_cap_is_zero(self):
+        with patch.dict("os.environ", {"GOA_MAX_INFLIGHT": "0"}):
+            busy = self.client.get("/api/v1/messaging/inbox")
+            health = self.client.get("/api/v1/health")
+        self.assertEqual(busy.status_code, 503)
+        self.assertEqual(busy["Retry-After"], "1")
+        self.assertEqual(health.status_code, 200)
+
+    def test_probe_traffic_does_not_count_against_the_user_cap(self):
+        with patch.dict("os.environ", {"GOA_MAX_INFLIGHT": "1"}):
+            self.assertEqual(self.client.get("/api/v1/health").status_code, 200)
+            inbox = self.client.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 401)

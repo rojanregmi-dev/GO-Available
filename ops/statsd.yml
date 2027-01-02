@@ -1,10 +1,20 @@
 mappings:
+  - match: "goa.*.*.latency"
+    name: goa_kind_request_duration_seconds
+    labels: {service: "$1", kind: "$2"}
+    observer_type: histogram
+    histogram_options:
+      buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]
   - match: "goa.*.latency"
     name: goa_request_duration_seconds
     labels: {service: "$1"}
     observer_type: histogram
     histogram_options:
       buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]
+  - match: "goa.*.*.*"
+    match_metric_type: counter
+    name: "goa_${2}_${3}_total"
+    labels: {service: "$1"}
   - match: "goa.*.*"
     match_metric_type: counter
     name: "goa_${2}_total"

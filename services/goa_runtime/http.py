@@ -6,7 +6,7 @@ import time
 from functools import lru_cache
 
 import urllib3
-from .observability import trace_headers
+from .observability import metric, trace_headers
 from rest_framework.exceptions import (
     APIException,
     AuthenticationFailed,
@@ -31,6 +31,7 @@ class Circuit:
     def enter(self):
         with self.lock:
             if self.retry_at > time.monotonic():
+                metric("circuit_open", 1, "g")
                 raise DependencyUnavailable("Service temporarily unavailable.")
             if self.retry_at:
                 self.retry_at = float("inf")
@@ -43,6 +44,7 @@ class Circuit:
                     self.retry_at = time.monotonic() + 5
             else:
                 self.failures = self.retry_at = 0
+                metric("circuit_open", 0, "g")
 
 
 @lru_cache(maxsize=8)
