@@ -209,6 +209,18 @@ class DiscoveryFeedTests(SupabaseAuthTestMixin, TestCase):
 
         self.assertEqual(missing.status_code, 401)
         self.assertEqual(invalid.status_code, 400)
+        stolen = self.client.post(
+            "/api/v1/discovery/listings",
+            listing_payload(self.viewer_account),
+            format="json",
+            HTTP_X_SUPABASE_USER_ID=str(self.owner_auth),
+        )
+        self.assertEqual(stolen.status_code, 401)
+        feed = self.client.get(
+            "/api/v1/discovery/feed?period=THIS_WEEK",
+            HTTP_AUTHORIZATION="Bearer not-a-token",
+        )
+        self.assertEqual(feed.status_code, 401)
 
     def test_location_round_trip_and_identity_conflict(self):
         headers = {"HTTP_AUTHORIZATION": authorization_header_for(self.owner_auth)}

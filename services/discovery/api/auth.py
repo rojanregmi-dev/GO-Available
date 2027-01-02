@@ -50,13 +50,17 @@ def _get_current_user_from_authorization_header(authorization):
     token = authorization.removeprefix(prefix).strip()
     if not token:
         raise AuthenticationError("Missing bearer token")
+    if len(token) > 16384:
+        raise AuthenticationError("Invalid bearer token")
 
     if not settings.SUPABASE_JWKS_URL:
-        raise AuthenticationError("Supabase JWKS URL is not configured")
+        raise AuthenticationUnavailableError("Supabase JWKS URL is not configured")
     if not settings.SUPABASE_JWT_ISSUER:
-        raise AuthenticationError("Supabase JWT issuer is not configured")
+        raise AuthenticationUnavailableError("Supabase JWT issuer is not configured")
 
     try:
+        if jwt.get_unverified_header(token).get("alg") != "ES256":
+            raise AuthenticationError("Invalid bearer token")
         signing_key = _get_jwks_client(
             settings.SUPABASE_JWKS_URL
         ).get_signing_key_from_jwt(token)
@@ -68,6 +72,8 @@ def _get_current_user_from_authorization_header(authorization):
             issuer=settings.SUPABASE_JWT_ISSUER,
             options={"require": ["sub", "exp"]},
         )
+    except AuthenticationError:
+        raise
     except PyJWKClientConnectionError as exc:
         raise AuthenticationUnavailableError("Supabase keys unavailable") from exc
     except (

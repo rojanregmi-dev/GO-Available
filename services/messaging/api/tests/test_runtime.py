@@ -57,6 +57,12 @@ class RuntimeTests(SimpleTestCase):
             )
             self.assertEqual(result.status_code, 401)
         self.account.assert_not_called()
+        oversized = self.client.get(
+            "/api/v1/messaging/inbox",
+            HTTP_AUTHORIZATION="Bearer " + ("a" * 16385),
+        )
+        self.assertEqual(oversized.status_code, 401)
+        self.account.assert_not_called()
 
     def test_cached_mapping_uses_current_token_and_checks_expiry(self):
         def resolve(authorization):

@@ -170,6 +170,25 @@ class MessagingTests(TestCase):
         self.account_unavailable = True
         self.assertEqual(self.alice.get(BASE).status_code, 503)
 
+    def test_direct_chat_and_inbox_recover_after_dependency_outages(self):
+        thread = self.open_conversation()
+        self.social_unavailable = True
+        self.assertEqual(self.send(thread).status_code, 503)
+        self.social_unavailable = False
+        circuit.cache_clear()
+        recovered = self.send(thread, body="Back")
+        self.assertEqual(recovered.status_code, 201)
+        inbox = self.alice.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 200)
+        self.assertTrue(inbox.json()["communities_available"])
+        self.assertTrue(inbox.json()["parties_available"])
+        cache.clear()
+        self.account_unavailable = True
+        self.assertEqual(self.alice.get(BASE).status_code, 503)
+        self.account_unavailable = False
+        circuit.cache_clear()
+        self.assertEqual(self.alice.get(BASE).status_code, 200)
+
     def test_missing_identity_and_invalid_payloads_are_rejected(self):
         for client in (
             APIClient(HTTP_X_SUPABASE_USER_ID=str(ALICE)),

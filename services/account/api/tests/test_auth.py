@@ -73,6 +73,24 @@ class AccountAuthBoundaryTests(SupabaseAuthTestMixin, SimpleTestCase):
         SUPABASE_JWT_AUDIENCE=TEST_JWT_AUDIENCE,
         SUPABASE_JWT_ISSUER=TEST_JWT_ISSUER,
     )
+    def test_get_current_user_from_headers_rejects_oversized_and_wrong_alg_tokens(self):
+        import jwt
+
+        with self.assertRaises(AuthenticationError):
+            get_current_user_from_headers({"Authorization": "Bearer " + ("a" * 16385)})
+        forged = jwt.encode(
+            {"sub": str(uuid.uuid4()), "aud": TEST_JWT_AUDIENCE, "exp": 4102444800},
+            "not-the-signing-key",
+            algorithm="HS256",
+        )
+        with self.assertRaises(AuthenticationError):
+            get_current_user_from_headers({"Authorization": f"Bearer {forged}"})
+
+    @override_settings(
+        SUPABASE_JWKS_URL=TEST_JWKS_URL,
+        SUPABASE_JWT_AUDIENCE=TEST_JWT_AUDIENCE,
+        SUPABASE_JWT_ISSUER=TEST_JWT_ISSUER,
+    )
     @patch("api.auth._get_jwks_client")
     def test_get_current_user_reports_jwks_outage(self, jwks_client_mock):
         jwks_client_mock.return_value.get_signing_key_from_jwt.side_effect = (

@@ -75,6 +75,9 @@ class CommunityTests(TestCase):
         self.assertEqual(access.status_code, 200)
         self.assertEqual(access.data["name"], "Saturday crew")
         self.assertEqual(access.data["member_ids"], [str(ALICE)])
+        denied = self.alice.get(f"{GROUPS}/{created.data['id']}/messaging-access")
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(APIClient().get(GROUPS).status_code, 401)
 
     def test_owner_can_add_a_friend_and_the_friend_is_notified(self):
         self.befriend(self.alice, BOB)
