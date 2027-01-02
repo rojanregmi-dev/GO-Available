@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { DiscoverPage } from "../pages/DiscoverPage";
 import { PostPage } from "../pages/PostPage";
@@ -8,7 +8,7 @@ import { CommunitiesPage } from "../pages/CommunitiesPage";
 import { NotificationsPage } from "../pages/NotificationsPage";
 import { authClient } from "../lib/auth";
 import { previewIdentity } from "../lib/previewIdentity";
-import { avatarSrc, ensureAccount, type GoAccount } from "../lib/account";
+import { avatarSrc, ensureAccount, updateAccount, type GoAccount } from "../lib/account";
 import type { NoticeTarget } from "../lib/notifications";
 import { BottomNavigation, type Tab } from "./BottomNavigation";
 import "./dashboard.css";
@@ -35,7 +35,9 @@ export function Dashboard({ session }: { session: Session | null }) {
     }
     let active = true;
     const name = typeof user.user_metadata.display_name === "string" ? user.user_metadata.display_name : "";
-    ensureAccount(token, user.email ?? "", name)
+    const dateOfBirth =
+      typeof user.user_metadata.date_of_birth === "string" ? user.user_metadata.date_of_birth : "";
+    ensureAccount(token, user.email ?? "", name, dateOfBirth)
       .then((next) => {
         if (active) setAccount(next);
       })
@@ -101,6 +103,19 @@ export function Dashboard({ session }: { session: Session | null }) {
     setConversationTarget(target.conversationId ?? null);
     setTab("inbox");
     live.refresh();
+  }
+
+  if (user && token && account && !account.date_of_birth) {
+    return (
+      <DateOfBirthGate
+        token={token}
+        onSaved={setAccount}
+        onSignOut={async () => {
+          const signedOut = await logOut();
+          setSignOutError(!signedOut);
+        }}
+      />
+    );
   }
 
   return (
@@ -269,6 +284,68 @@ async function logOut() {
   if (result?.error) return false;
   window.location.assign("/");
   return true;
+}
+
+function DateOfBirthGate({
+  token,
+  onSaved,
+  onSignOut,
+}: {
+  token: string;
+  onSaved: (account: GoAccount) => void;
+  onSignOut: () => Promise<void>;
+}) {
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!dateOfBirth) {
+      setError("Enter your date of birth.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(await updateAccount(token, { date_of_birth: dateOfBirth }));
+    } catch (next) {
+      setError(next instanceof Error ? next.message : "Date of birth could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="app-shell-signin">
+      <section className="signin-card" aria-labelledby="dob-heading">
+        <h2 id="dob-heading">Add your date of birth</h2>
+        <p className="signin-detail">This stays on your account and is not shown to other people.</p>
+        <form className="signin-form" onSubmit={save}>
+          <label htmlFor="account-dob">
+            Date of birth
+            <input
+              id="account-dob"
+              name="dateOfBirth"
+              type="date"
+              autoComplete="bday"
+              max={new Date().toISOString().slice(0, 10)}
+              value={dateOfBirth}
+              onChange={(event) => setDateOfBirth(event.target.value)}
+              required
+            />
+          </label>
+          <button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Continue"}
+          </button>
+        </form>
+        {error && <p role="alert">{error}</p>}
+        <button type="button" className="dashboard-auth" onClick={() => void onSignOut()}>
+          Log out
+        </button>
+      </section>
+    </main>
+  );
 }
 
 function initials(name: string) {

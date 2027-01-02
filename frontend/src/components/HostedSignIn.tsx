@@ -46,10 +46,15 @@ export function HostedSignIn() {
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email") ?? "").trim();
     const displayName = String(form.get("displayName") ?? "").trim();
+    const dateOfBirth = String(form.get("dateOfBirth") ?? "").trim();
     setError("");
     setMessage("");
     if (isSigningUp && !displayName) {
       setError("Enter the name you want to use on GO Available.");
+      return;
+    }
+    if (isSigningUp && !dateOfBirth) {
+      setError("Enter your date of birth.");
       return;
     }
 
@@ -60,7 +65,9 @@ export function HostedSignIn() {
         options: {
           emailRedirectTo: window.location.origin + "/",
           shouldCreateUser: isSigningUp,
-          ...(isSigningUp ? { data: { display_name: displayName } } : {}),
+          ...(isSigningUp
+            ? { data: { display_name: displayName, date_of_birth: dateOfBirth } }
+            : {}),
         },
       });
       if (error) throw error;
@@ -126,10 +133,23 @@ export function HostedSignIn() {
           <p className="signin-divider">or use email</p>
           <form className="signin-form" onSubmit={emailSignIn}>
             {isSigningUp && (
-              <label htmlFor="account-name">
-                Account name
-                <input id="account-name" name="displayName" autoComplete="name" maxLength={100} required />
-              </label>
+              <>
+                <label htmlFor="account-name">
+                  Account name
+                  <input id="account-name" name="displayName" autoComplete="name" maxLength={100} required />
+                </label>
+                <label htmlFor="account-dob">
+                  Date of birth
+                  <input
+                    id="account-dob"
+                    name="dateOfBirth"
+                    type="date"
+                    autoComplete="bday"
+                    max={new Date().toISOString().slice(0, 10)}
+                    required
+                  />
+                </label>
+              </>
             )}
             <label htmlFor="account-email">
               Email address

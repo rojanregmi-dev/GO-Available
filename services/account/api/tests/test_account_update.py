@@ -41,6 +41,28 @@ class AccountUpdateEndpointTests(SupabaseAuthTestMixin, TestCase):
         self.assertEqual(account.display_name, "New Name")
         self.assertEqual(response.data["display_name"], "New Name")
 
+    def test_update_account_date_of_birth(self):
+        supabase_user_id = uuid.uuid4()
+        account = Account.objects.create(
+            supabase_user_id=supabase_user_id,
+            user_number=100001,
+            username="rojan",
+            display_name="Rojan",
+        )
+        client = APIClient()
+
+        response = client.patch(
+            "/api/v1/account/me",
+            {"date_of_birth": "2001-04-12"},
+            format="json",
+            HTTP_AUTHORIZATION=authorization_header_for(supabase_user_id),
+        )
+
+        account.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(str(account.date_of_birth), "2001-04-12")
+        self.assertEqual(response.data["date_of_birth"], "2001-04-12")
+
     def test_update_account_username(self):
         supabase_user_id = uuid.uuid4()
         account = Account.objects.create(

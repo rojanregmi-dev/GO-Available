@@ -1,8 +1,10 @@
 import re
 import uuid
+from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._]{2,29}$")
 
@@ -12,6 +14,15 @@ def validate_username(value):
         raise ValidationError(
             "Username must be 3-30 characters and use lowercase letters, numbers, dots, or underscores."
         )
+
+
+def validate_date_of_birth(value):
+    if value is None:
+        return
+    if value > timezone.localdate():
+        raise ValidationError("Date of birth cannot be in the future.")
+    if value < date(1900, 1, 1):
+        raise ValidationError("Enter a valid date of birth.")
 
 
 class Account(models.Model):
@@ -24,6 +35,9 @@ class Account(models.Model):
         validators=[validate_username],
     )
     display_name = models.CharField(max_length=80, blank=True)
+    date_of_birth = models.DateField(
+        null=True, blank=True, validators=[validate_date_of_birth]
+    )
     avatar = models.ImageField(upload_to="avatars/", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

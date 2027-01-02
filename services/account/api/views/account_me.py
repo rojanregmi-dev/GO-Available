@@ -33,6 +33,7 @@ from api.services.account_update import (
         fields={
             "username": serializers.CharField(required=False),
             "display_name": serializers.CharField(required=False, allow_blank=True),
+            "date_of_birth": serializers.DateField(required=False, allow_null=True),
         },
     ),
     responses={
@@ -72,6 +73,7 @@ def me(request):
                 account=account,
                 username=request.data.get("username"),
                 display_name=request.data.get("display_name"),
+                date_of_birth=request.data.get("date_of_birth"),
             )
         except AccountUpdateError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

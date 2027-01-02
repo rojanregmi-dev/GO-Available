@@ -24,6 +24,7 @@ class AccountSerializerTests(TestCase):
                 "user_number",
                 "username",
                 "display_name",
+                "date_of_birth",
                 "avatar_url",
                 "created_at",
                 "updated_at",

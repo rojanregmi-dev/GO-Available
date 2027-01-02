@@ -13,7 +13,9 @@ class UsernameAlreadyTakenError(Exception):
     pass
 
 
-def get_or_create_account(*, supabase_user_id, username, display_name=""):
+def get_or_create_account(
+    *, supabase_user_id, username, display_name="", date_of_birth=None
+):
     account = Account.objects.filter(supabase_user_id=supabase_user_id).first()
     if account is not None:
         return account, False
@@ -27,6 +29,7 @@ def get_or_create_account(*, supabase_user_id, username, display_name=""):
         user_number=get_next_user_number(),
         username=username,
         display_name=display_name,
+        date_of_birth=date_of_birth,
     )
 
     try:

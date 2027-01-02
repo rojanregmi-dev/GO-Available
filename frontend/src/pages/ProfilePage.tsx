@@ -58,6 +58,7 @@ export function ProfilePage({
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState(name);
   const [handle, setHandle] = useState(username ?? "");
+  const [dateOfBirth, setDateOfBirth] = useState(account?.date_of_birth ?? "");
   const [saving, setSaving] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
@@ -72,7 +73,8 @@ export function ProfilePage({
   useEffect(() => {
     setDisplayName(name);
     setHandle(username ?? "");
-  }, [name, username]);
+    setDateOfBirth(account?.date_of_birth ?? "");
+  }, [name, username, account?.date_of_birth]);
 
   useEffect(() => {
     if (!userId) {
@@ -169,6 +171,7 @@ export function ProfilePage({
       const next = await updateAccount(token, {
         display_name: displayName.trim(),
         username: handle.trim(),
+        ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
       });
       onAccountChange?.(next);
       setEditing(false);
@@ -231,6 +234,9 @@ export function ProfilePage({
         <div className="profile-identity">
           <h1>{label}</h1>
           {username && <p className="profile-handle">@{username}</p>}
+          {isSelf && account?.date_of_birth && (
+            <p className="profile-handle">Born {formatBirthDate(account.date_of_birth)}</p>
+          )}
         </div>
 
         <div className="profile-orbit" aria-label={isSelf ? "Posts around your profile" : "Posts around their profile"}>
@@ -312,6 +318,15 @@ export function ProfilePage({
             <label>
               Username
               <input value={handle} onChange={(event) => setHandle(event.target.value)} maxLength={30} />
+            </label>
+            <label>
+              Date of birth
+              <input
+                type="date"
+                value={dateOfBirth}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(event) => setDateOfBirth(event.target.value)}
+              />
             </label>
             <button className="btn btn-primary" type="submit" disabled={saving}>
               Save profile
@@ -501,6 +516,14 @@ function monthDays(month: Date) {
     const date = new Date(start);
     date.setDate(start.getDate() + index);
     return { date, inMonth: date.getMonth() === month.getMonth() };
+  });
+}
+
+function formatBirthDate(value: string) {
+  return new Date(`${value}T12:00:00`).toLocaleDateString(undefined, {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
   });
 }
 

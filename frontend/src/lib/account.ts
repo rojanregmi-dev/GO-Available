@@ -5,6 +5,7 @@ export type GoAccount = {
   user_id: string;
   username: string;
   display_name: string;
+  date_of_birth?: string | null;
   avatar_url?: string | null;
 };
 
@@ -30,22 +31,37 @@ export function accountApiBase() {
   return (configured || "/account-api").replace(/\/$/, "");
 }
 
-export async function ensureAccount(token: string, email: string, displayName: string) {
+export async function ensureAccount(
+  token: string,
+  email: string,
+  displayName: string,
+  dateOfBirth = "",
+) {
   const headers = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
   };
   const current = await apiFetch(`${accountApiBase()}/api/v1/account/me`, { headers });
-  if (current.ok) return (await current.json()) as GoAccount;
+  if (current.ok) {
+    const account = (await current.json()) as GoAccount;
+    if (!account.date_of_birth && dateOfBirth) {
+      return updateAccount(token, { date_of_birth: dateOfBirth });
+    }
+    return account;
+  }
   if (current.status !== 404) throw new Error("Your GO account could not be loaded.");
 
   const username = usernameFromEmail(email);
+  const profile = {
+    display_name: displayName || username,
+    ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
+  };
   const created = await apiFetch(`${accountApiBase()}/api/v1/account`, {
     method: "POST",
     headers,
     body: JSON.stringify({
       username,
-      display_name: displayName || username,
+      ...profile,
     }),
   });
   if (created.status === 409) {
@@ -54,7 +70,7 @@ export async function ensureAccount(token: string, email: string, displayName: s
       headers,
       body: JSON.stringify({
         username: `${username.slice(0, 24)}${Math.floor(1000 + Math.random() * 9000)}`,
-        display_name: displayName || username,
+        ...profile,
       }),
     });
     if (!retry.ok) throw new Error("Choose a username from the sign-in account before posting.");
@@ -79,7 +95,7 @@ export function findPerson(token: string, username: string) {
 
 export function updateAccount(
   token: string,
-  body: { display_name?: string; username?: string },
+  body: { display_name?: string; username?: string; date_of_birth?: string },
 ) {
   return request<GoAccount>(token, `${accountApiBase()}/api/v1/account/me`, {
     method: "PATCH",

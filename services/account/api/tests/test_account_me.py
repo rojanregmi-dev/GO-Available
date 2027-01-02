@@ -42,6 +42,7 @@ class AccountMeEndpointTests(SupabaseAuthTestMixin, TestCase):
         self.assertEqual(response.data["user_number"], account.user_number)
         self.assertEqual(response.data["username"], account.username)
         self.assertEqual(response.data["display_name"], account.display_name)
+        self.assertIsNone(response.data["date_of_birth"])
 
     def test_me_requires_authenticated_user_header(self):
         client = APIClient()
