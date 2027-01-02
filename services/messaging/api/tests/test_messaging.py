@@ -57,6 +57,8 @@ class MessagingTests(TestCase):
             if self.social_unavailable:
                 raise OSError("Social unavailable")
             return 200, []
+        if path == "/api/v1/discovery/parties":
+            return 200, []
 
         peer = BOB if user == ALICE else ALICE
         assert origin + path == f"{SOCIAL}/api/v1/social/messaging-permission/{peer}"
@@ -160,9 +162,32 @@ class MessagingTests(TestCase):
             self.alice.post(BASE, {"peer_user_id": BOB}, format="json").status_code, 503
         )
         self.assertEqual(Message.objects.count(), 0)
+        inbox = self.alice.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 200)
+        self.assertFalse(inbox.json()["communities_available"])
+        self.assertTrue(inbox.json()["parties_available"])
         cache.clear()  # Exercise an Account cache miss during the outage.
         self.account_unavailable = True
         self.assertEqual(self.alice.get(BASE).status_code, 503)
+
+    def test_direct_chat_and_inbox_recover_after_dependency_outages(self):
+        thread = self.open_conversation()
+        self.social_unavailable = True
+        self.assertEqual(self.send(thread).status_code, 503)
+        self.social_unavailable = False
+        circuit.cache_clear()
+        recovered = self.send(thread, body="Back")
+        self.assertEqual(recovered.status_code, 201)
+        inbox = self.alice.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 200)
+        self.assertTrue(inbox.json()["communities_available"])
+        self.assertTrue(inbox.json()["parties_available"])
+        cache.clear()
+        self.account_unavailable = True
+        self.assertEqual(self.alice.get(BASE).status_code, 503)
+        self.account_unavailable = False
+        circuit.cache_clear()
+        self.assertEqual(self.alice.get(BASE).status_code, 200)
 
     def test_missing_identity_and_invalid_payloads_are_rejected(self):
         for client in (

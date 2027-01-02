@@ -140,6 +140,10 @@ class RelationshipTests(TestCase):
         self.assertEqual(result.status_code, 503)
         self.assertEqual(result["Retry-After"], "5")
         self.assertFalse(Relationship.objects.exists())
+        self.account.side_effect = self.account_response
+        circuit.cache_clear()
+        recovered = self.alice.post(REQUESTS, {"peer_user_id": BOB}, format="json")
+        self.assertEqual(recovered.status_code, 201)
 
     def test_missing_peer_does_not_create_relationship(self):
         self.account.side_effect = [

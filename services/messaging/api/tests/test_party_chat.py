@@ -2,7 +2,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from goa_runtime.identity import Principal
-from goa_runtime.http import circuit
+from goa_runtime.http import DependencyUnavailable, circuit
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -35,6 +35,7 @@ class PartyChatTests(TestCase):
             "chat_open": True,
             "member_ids": [str(self.host_id), str(self.guest_id)],
         }
+        self.discovery_unavailable = False
         upstream = self.enterContext(patch("api.dependencies._get_json"))
         upstream.side_effect = self.upstream
         self.enterContext(
@@ -46,8 +47,23 @@ class PartyChatTests(TestCase):
             self.assertEqual(path, "/api/v1/account/me")
             users = {"Bearer host": self.host_id, "Bearer guest": self.guest_id}
             return {"user_id": str(users[authorization])}
+        if dependency == "Social" and path == "/api/v1/social/communities":
+            return []
         self.assertEqual(dependency, "Discovery")
+        if path == "/api/v1/discovery/parties":
+            if self.discovery_unavailable:
+                raise DependencyUnavailable("Discovery Service is unavailable.")
+            return [
+                {
+                    "id": self.party["id"],
+                    "chat_open": self.party["chat_open"],
+                    "role": "HOST",
+                    "latest_join": None,
+                }
+            ]
         self.assertEqual(path, f"/api/v1/discovery/listings/{self.party['id']}/party")
+        if self.discovery_unavailable:
+            raise DependencyUnavailable("Discovery Service is unavailable.")
         return self.party
 
     def test_host_and_guest_share_history(self):
@@ -99,3 +115,24 @@ class PartyChatTests(TestCase):
             ).status_code,
             404,
         )
+
+    def test_party_chat_fails_closed_during_discovery_outage_and_recovers(self):
+        thread = self.guest.post(self.open_url).json()["id"]
+        url = f"/api/v1/messaging/conversations/{thread}/messages"
+        self.discovery_unavailable = True
+        denied = self.guest.post(
+            url, {"body": "Hi", "client_message_id": uuid4()}, format="json"
+        )
+        self.assertEqual(denied.status_code, 503)
+        self.assertEqual(denied["Retry-After"], "5")
+        inbox = self.host.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 200)
+        self.assertFalse(inbox.json()["parties_available"])
+        self.assertFalse(Message.objects.exists())
+        self.discovery_unavailable = False
+        sent = self.guest.post(
+            url, {"body": "Hi", "client_message_id": uuid4()}, format="json"
+        )
+        self.assertEqual(sent.status_code, 201)
+        restored = self.host.get("/api/v1/messaging/inbox")
+        self.assertTrue(restored.json()["parties_available"])

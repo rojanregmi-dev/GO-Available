@@ -10,6 +10,8 @@ type Listener = (event: Event) => void;
 type Live = {
   connected: boolean;
   threads: ThreadSummary[];
+  partiesAvailable: boolean;
+  communitiesAvailable: boolean;
   partyRevision: number;
   refresh: () => void;
   listen: (callback: Listener) => () => void;
@@ -18,6 +20,8 @@ type Live = {
 export const LiveInbox = createContext<Live>({
   connected: false,
   threads: [],
+  partiesAvailable: true,
+  communitiesAvailable: true,
   partyRevision: 0,
   refresh: () => {},
   listen: () => () => {},
@@ -26,6 +30,8 @@ export const LiveInbox = createContext<Live>({
 export function useLiveInbox(token: string | null, userId?: string): Live {
   const [connected, setConnected] = useState(false);
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [partiesAvailable, setPartiesAvailable] = useState(true);
+  const [communitiesAvailable, setCommunitiesAvailable] = useState(true);
   const [partyRevision, setPartyRevision] = useState(0);
   const listeners = useRef(new Set<Listener>());
   const listen = useCallback((fn: Listener) => {
@@ -51,6 +57,8 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
   useEffect(() => {
     if (!authenticated || !userId) {
       setThreads([]);
+      setPartiesAvailable(true);
+      setCommunitiesAvailable(true);
       setConnected(false);
       return;
     }
@@ -81,6 +89,8 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
         const data = await fetchInbox(auth, signal);
         if (signal.aborted) return;
         setThreads(data.threads);
+        setPartiesAvailable(data.parties_available);
+        setCommunitiesAvailable(data.communities_available !== false);
         for (const thread of data.threads) {
           if (signal.aborted) return;
           if (thread.pending) await catchUp(auth, thread, signal).catch(() => {});
@@ -159,5 +169,13 @@ export function useLiveInbox(token: string | null, userId?: string): Live {
       socket?.close();
     };
   }, [authenticated, userId]);
-  return { connected, threads, partyRevision, refresh, listen };
+  return {
+    connected,
+    threads,
+    partiesAvailable,
+    communitiesAvailable,
+    partyRevision,
+    refresh,
+    listen,
+  };
 }

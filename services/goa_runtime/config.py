@@ -3,6 +3,23 @@ import os
 from django.core.exceptions import ImproperlyConfigured
 
 
+def require_secret(name, debug):
+    value = os.getenv(name, "").strip()
+    if not debug and not value:
+        raise ImproperlyConfigured(f"{name} is required in production.")
+    return value
+
+
+def harden_settings(settings, debug):
+    settings["DATA_UPLOAD_MAX_MEMORY_SIZE"] = 256 * 1024
+    if not debug:
+        settings["SECURE_HSTS_SECONDS"] = 31536000
+        settings["SECURE_HSTS_INCLUDE_SUBDOMAINS"] = True
+        settings["SECURE_REFERRER_POLICY"] = settings.get(
+            "SECURE_REFERRER_POLICY", "same-origin"
+        )
+
+
 def logging_config():
     return {
         "version": 1,

@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import jwt
+import urllib3
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
@@ -55,6 +56,12 @@ class RuntimeTests(SimpleTestCase):
                 "/api/v1/messaging/inbox", HTTP_AUTHORIZATION=self.bearer(**extra)
             )
             self.assertEqual(result.status_code, 401)
+        self.account.assert_not_called()
+        oversized = self.client.get(
+            "/api/v1/messaging/inbox",
+            HTTP_AUTHORIZATION="Bearer " + ("a" * 16385),
+        )
+        self.assertEqual(oversized.status_code, 401)
         self.account.assert_not_called()
 
     def test_cached_mapping_uses_current_token_and_checks_expiry(self):
@@ -141,6 +148,11 @@ class RuntimeTests(SimpleTestCase):
             self.assertEqual(probe.status_code, 200)
             self.assertEqual(probe["X-Frame-Options"], "DENY")
             self.assertEqual(probe["X-Content-Type-Options"], "nosniff")
+            self.assertEqual(probe["Cache-Control"], "no-store")
+            self.assertEqual(
+                probe["Permissions-Policy"],
+                "camera=(), microphone=(), geolocation=()",
+            )
 
 
 class DependencyTests(SimpleTestCase):
@@ -153,6 +165,16 @@ class DependencyTests(SimpleTestCase):
         return get_json(
             "https://account.example.test", "/me", "Bearer example", "Account"
         )
+
+    def test_read_timeout_retries_once(self):
+        ok = Mock(status=200)
+        ok.read.return_value = b'{"ok":true}'
+        self.request.side_effect = [
+            urllib3.exceptions.ReadTimeoutError(None, "/", "slow"),
+            ok,
+        ]
+        self.assertEqual(self.fetch(), {"ok": True})
+        self.assertEqual(self.request.call_count, 2)
 
     def test_transient_get_retries_once_and_redirects_are_rejected(self):
         ok = Mock(status=200)
@@ -177,3 +199,25 @@ class DependencyTests(SimpleTestCase):
             self.request.return_value.read.return_value = b"{}"
             self.assertEqual(self.fetch(), {})
             self.assertEqual(self.fetch(), {})
+
+
+class GoldenSignalTests(SimpleTestCase):
+    def setUp(self):
+        from goa_runtime import observability
+
+        observability._inflight = 0
+        self.client = APIClient()
+
+    def test_user_traffic_is_shed_when_the_process_cap_is_zero(self):
+        with patch.dict("os.environ", {"GOA_MAX_INFLIGHT": "0"}):
+            busy = self.client.get("/api/v1/messaging/inbox")
+            health = self.client.get("/api/v1/health")
+        self.assertEqual(busy.status_code, 503)
+        self.assertEqual(busy["Retry-After"], "1")
+        self.assertEqual(health.status_code, 200)
+
+    def test_probe_traffic_does_not_count_against_the_user_cap(self):
+        with patch.dict("os.environ", {"GOA_MAX_INFLIGHT": "1"}):
+            self.assertEqual(self.client.get("/api/v1/health").status_code, 200)
+            inbox = self.client.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 401)

@@ -67,7 +67,11 @@ export type Receipt = {
   read_at: string | null;
 };
 export type ThreadStatus = { online: string[] | null; receipts: Receipt[] };
-export type Inbox = { parties_available: boolean; threads: ThreadSummary[] };
+export type Inbox = {
+  parties_available: boolean;
+  communities_available: boolean;
+  threads: ThreadSummary[];
+};
 
 export function fetchInbox(token: string, signal: AbortSignal) {
   return request<Inbox>(token, messagingApiBase + "/inbox", { signal });

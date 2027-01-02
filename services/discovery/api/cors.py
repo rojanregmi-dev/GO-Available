@@ -16,9 +16,10 @@ class CorsMiddleware:
         origin = self._origin(request)
         if origin:
             response["Access-Control-Allow-Origin"] = origin
-            response["Access-Control-Allow-Headers"] = (
-                "Authorization, Content-Type, X-Request-ID, Idempotency-Key, X-Supabase-User-Id"
-            )
+            headers = "Authorization, Content-Type, X-Request-ID, Idempotency-Key"
+            if settings.ALLOW_DEV_AUTH_HEADER:
+                headers += ", X-Supabase-User-Id"
+            response["Access-Control-Allow-Headers"] = headers
             response["Access-Control-Allow-Methods"] = (
                 "GET, POST, PUT, PATCH, DELETE, OPTIONS"
             )

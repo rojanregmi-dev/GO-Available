@@ -50,6 +50,7 @@ class Command(BaseCommand):
                 worked = dispatch()
             finally:
                 connection.close()
+            metric("wakeup_queue", WakeupRetry.objects.count(), "g")
             if options["once"]:
                 return
             if not worked:

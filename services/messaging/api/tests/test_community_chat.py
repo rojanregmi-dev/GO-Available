@@ -2,7 +2,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from goa_runtime.identity import Principal
-from goa_runtime.http import circuit
+from goa_runtime.http import DependencyUnavailable, circuit
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -33,6 +33,7 @@ class CommunityChatTests(TestCase):
             "name": "Saturday crew",
             "member_ids": [str(self.owner_id), str(self.member_id)],
         }
+        self.social_unavailable = False
         upstream = self.enterContext(patch("api.dependencies._get_json"))
         upstream.side_effect = self.upstream
         self.enterContext(
@@ -48,10 +49,18 @@ class CommunityChatTests(TestCase):
                 "Bearer outsider": uuid4(),
             }
             return {"user_id": str(users[authorization])}
+        if dependency == "Discovery" and path == "/api/v1/discovery/parties":
+            return []
         self.assertEqual(dependency, "Social")
+        if path == "/api/v1/social/communities":
+            if self.social_unavailable:
+                raise DependencyUnavailable("Social Service is unavailable.")
+            return [self.group]
         self.assertEqual(
             path, f"/api/v1/social/communities/{self.group['id']}/messaging-access"
         )
+        if self.social_unavailable:
+            raise DependencyUnavailable("Social Service is unavailable.")
         if authorization == "Bearer outsider":
             from rest_framework.exceptions import NotFound
 
@@ -70,3 +79,23 @@ class CommunityChatTests(TestCase):
         self.assertEqual(self.outsider.post(self.open_url).status_code, 404)
         self.assertEqual(Conversation.objects.count(), 1)
         self.assertEqual(Message.objects.count(), 1)
+
+    def test_group_chat_fails_closed_during_social_outage_and_recovers(self):
+        thread = self.owner.post(self.open_url).json()["id"]
+        url = f"/api/v1/messaging/conversations/{thread}/messages"
+        self.social_unavailable = True
+        denied = self.member.post(
+            url, {"body": "Hi", "client_message_id": uuid4()}, format="json"
+        )
+        self.assertEqual(denied.status_code, 503)
+        self.assertEqual(denied["Retry-After"], "5")
+        inbox = self.owner.get("/api/v1/messaging/inbox")
+        self.assertEqual(inbox.status_code, 200)
+        self.assertFalse(inbox.json()["communities_available"])
+        self.social_unavailable = False
+        sent = self.member.post(
+            url, {"body": "Back", "client_message_id": uuid4()}, format="json"
+        )
+        self.assertEqual(sent.status_code, 201)
+        restored = self.owner.get("/api/v1/messaging/inbox")
+        self.assertTrue(restored.json()["communities_available"])

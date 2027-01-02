@@ -24,6 +24,7 @@ class ThreadSummary(serializers.Serializer):
 
 class InboxResponse(serializers.Serializer):
     parties_available = serializers.BooleanField()
+    communities_available = serializers.BooleanField()
     threads = ThreadSummary(many=True)
 
 

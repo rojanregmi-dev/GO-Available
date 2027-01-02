@@ -56,6 +56,8 @@ jobs:
       SUPABASE_JWT_AUDIENCE: authenticated
       ALLOW_DEV_AUTH_HEADER: "false"
       ENABLE_API_DOCS: "true"
+      SOCIAL_MESSAGING_KEY: ci-only-messaging-key
+      NOTIFICATION_INGEST_KEY: ci-only-notice-key
 
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +76,8 @@ jobs:
           docker run --detach --name goa-ci --network host \
             --env DJANGO_SECRET_KEY --env DJANGO_DEBUG --env DJANGO_ALLOWED_HOSTS \
             --env RATE_LIMIT_REDIS_URL --env DATABASE_URL --env SUPABASE_URL --env SUPABASE_JWT_AUDIENCE \
-            --env ALLOW_DEV_AUTH_HEADER --env ENABLE_API_DOCS --env PORT=8000 goa-ci
+            --env ALLOW_DEV_AUTH_HEADER --env ENABLE_API_DOCS --env PORT=8000 \
+            --env SOCIAL_MESSAGING_KEY --env NOTIFICATION_INGEST_KEY goa-ci
           trap 'docker logs goa-ci || true; docker rm -f goa-ci || true' EXIT
           curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-connrefused \
             http://127.0.0.1:8000/api/v1/health

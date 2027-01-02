@@ -1,5 +1,7 @@
 # Running and measuring GO A
 
+Monitoring tools are already installed. Use them to watch latency, traffic, errors, and saturation, then follow the [incident runbook](INCIDENTS.md) and [capacity budget](CAPACITY.md).
+
 Use the [normal setup](../README.md#run-the-full-app), including migrations. Discovery 0005 adds an index and Messaging 0005 adds the retry queue. Set the following before starting the four services. The local Compose stack binds its published ports to loopback.
 
 ```sh
@@ -20,13 +22,28 @@ Start one supervised worker from the repository root in addition to the API proc
 
 The worker uses the Messaging database and Redis. It retries failed message and receipt wakeups after commit. Jobs hold recipient IDs and event metadata. They contain no message body. PostgreSQL row locks let multiple workers claim separate jobs. Failed jobs back off for up to eight attempts. Success or exhaustion removes the row. Duplicate wakeups are possible. The inbox still reconciles with PostgreSQL if a process dies before enqueue or a job expires. This worker does not send email or device notifications.
 
+## Service objectives
+
+User traffic excludes `/api/v1/health` and `/api/v1/ready`.
+
+| Signal | Objective | Page |
+| --- | --- | --- |
+| Latency | 95% of user requests finish within 500 ms | `LatencySLOBurn` |
+| Errors | 99% of user requests are not 5xx | `ErrorBudgetBurn` |
+| Traffic | Stay inside the [capacity budget](CAPACITY.md) | `TrafficSpike` |
+| Saturation | Pool, in-flight requests, Redis, and wakeup queue stay below their caps | `DatabasePoolBusy`, `InflightSaturated`, `LoadShedding` |
+
+`GOA_MAX_INFLIGHT` defaults to 16 user requests per process. At the cap the API returns `503` and `Retry-After: 1`. Set the cap to `0` to shed user traffic during an incident. Probes stay up.
+
 ## Troubleshooting
 
 The browser sends a fresh 32-character hexadecimal `X-Request-ID` for each API call. Look for the matching response header in Network and filter service JSON logs by `request_id`. Follow each `parent` to the caller's `span`. Forward `X-Request-ID` and `X-Parent-Span` through internal proxies. This is HTTP log correlation. Jobs and WebSocket frames are outside that trace.
 
 Sentry projects `go-available-server` and `go-available-frontend` receive errors from the Django APIs and the React app. Open [GO Available Sentry](https://go-available.sentry.io/issues/). A local verification sent `ZeroDivisionError: division by zero` from Discovery and `Error: Sentry test error frontend` from the web app. Production frontend builds still need source maps uploaded with a Sentry auth token. For a local ingest check without the hosted projects, point `SENTRY_DSN` at `http://goa@127.0.0.1:9000/1` and run `.venv/bin/python scripts/check_observability.py`.
 
-Open [Prometheus](http://127.0.0.1:9090), [Alertmanager](http://127.0.0.1:9093), [targets](http://127.0.0.1:9090/targets) and [alerts](http://127.0.0.1:9090/alerts). Query `goa:p95_seconds`, `goa_requests_total`, `goa_errors_total`, `goa_pool`, `goa_disconnects_total`, `goa_redis` and `probe_success`. Pool usage is the latest reporting worker's percentage. UDP metrics are best effort. The [rules](../ops/rules.yml) use starting thresholds of 500 ms p95 and 1% server errors. Prometheus forwards firing alerts to Alertmanager, which posts them to the local receiver on port 9099. Local readiness probes use Docker Desktop's host gateway. Replace them with deployed endpoints for staging. Stop the local stack with `docker compose -f ops/compose.yml down`.
+Open [Prometheus](http://127.0.0.1:9090), [Alertmanager](http://127.0.0.1:9093), [targets](http://127.0.0.1:9090/targets) and [alerts](http://127.0.0.1:9090/alerts). Query `goa:p95_seconds`, `goa:p99_seconds`, `goa:rps`, `goa:error_ratio`, `goa:availability`, `goa_requests_total`, `goa_errors_total`, `goa_inflight`, `goa_pool`, `goa_shed_total`, `goa_wakeup_queue`, `goa_disconnects_total`, `goa_redis` and `probe_success`. Pool usage is the latest reporting worker's percentage. UDP metrics are best effort. Page alerts repeat every 15 minutes. Ticket alerts repeat every 4 hours. Each alert names a section in the [incident runbook](INCIDENTS.md). Local readiness probes use Docker Desktop's host gateway. Replace them with deployed endpoints for staging. Stop the local stack with `docker compose -f ops/compose.yml down`.
+
+`.venv/bin/python scripts/check_capacity.py` checks live local probes against the 500 ms budget. Use it after the four APIs are running.
 
 ## Local performance sample
 
@@ -65,4 +82,4 @@ These short local reads do not establish production capacity, sustained throughp
 | Requests per second | 67.70 |
 | Failed / total | 0 / 6,103 |
 
-This is a local mixed sample on disposable databases. It does not replace a hosted staging soak.
+This is a local mixed sample on disposable databases. It does not replace a hosted staging soak. Keep the [capacity budget](CAPACITY.md) in sync when these numbers change.

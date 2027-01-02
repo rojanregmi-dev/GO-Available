@@ -30,7 +30,7 @@ When Supabase issues a new access token, send `{"type":"refresh","token":"<new a
 
 | HTTP endpoint under `/api/v1/messaging` | Meaning |
 | --- | --- |
-| `GET /inbox` | Current direct and approved party threads with latest message, unread count and undelivered count. If Discovery fails, `parties_available` is false and the response contains direct chats only. |
+| `GET /inbox` | Current direct, party, and group threads with latest message, unread count and undelivered count. If Discovery fails, `parties_available` is false and party chats are omitted. If Social fails, `communities_available` is false and group chats are omitted. Direct chats still load. |
 | `GET /conversations/<id>/pending` | Up to 50 undelivered incoming messages, oldest first. |
 | `POST /conversations/<id>/receipts` | Send `{"message_ids":["<uuid>"],"state":"delivered"}` or `"read"` for up to 100 IDs. Read also confirms delivery. Retries preserve the original timestamps. |
 | `GET /conversations/<id>/receipts?message_id=<uuid>` | Presence and per-recipient receipts for messages you sent. Repeat the parameter for more IDs. Direct visibility requires an unblocked friendship. |

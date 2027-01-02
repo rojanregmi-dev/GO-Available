@@ -1,24 +1,116 @@
 groups:
-  - name: goa
+  - name: goa-sli
     rules:
+      - record: goa:rps
+        expr: sum by (service) (rate(goa_requests_total[5m]))
       - record: goa:p95_seconds
         expr: histogram_quantile(0.95, sum by (le, service) (rate(goa_request_duration_seconds_bucket[5m])))
-      - alert: SlowRequests
-        expr: goa:p95_seconds > 0.5
+      - record: goa:p99_seconds
+        expr: histogram_quantile(0.99, sum by (le, service) (rate(goa_request_duration_seconds_bucket[5m])))
+      - record: goa:error_ratio
+        expr: sum by (service) (rate(goa_errors_total[5m])) / sum by (service) (rate(goa_requests_total[5m]))
+      - record: goa:availability
+        expr: 1 - goa:error_ratio
+      - record: goa:latency_slo
+        expr: sum by (service) (rate(goa_request_duration_seconds_bucket{le="0.5"}[5m])) / sum by (service) (rate(goa_request_duration_seconds_count[5m]))
+      - record: goa:error_budget_burn_1h
+        expr: (sum by (service) (rate(goa_errors_total[1h])) / sum by (service) (rate(goa_requests_total[1h]))) / 0.01
+      - record: goa:error_budget_burn_5m
+        expr: goa:error_ratio / 0.01
+  - name: goa-alerts
+    rules:
+      - alert: LatencySLOBurn
+        expr: goa:p95_seconds > 0.5 and goa:rps > 0.2
         for: 5m
-      - alert: ServerErrors
-        expr: rate(goa_errors_total[5m]) / rate(goa_requests_total[5m]) > 0.01
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} p95 latency is above the 500 ms SLO"
+          runbook: docs/INCIDENTS.md#latencysloburn
+      - alert: ErrorBudgetBurn
+        expr: goa:error_budget_burn_5m > 14.4 and goa:error_budget_burn_1h > 14.4
         for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} is burning the 99% availability budget"
+          runbook: docs/INCIDENTS.md#errorbudgetburn
+      - alert: ServerErrors
+        expr: goa:error_ratio > 0.01 and goa:rps > 0.2
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }} server errors are above 1%"
+          runbook: docs/INCIDENTS.md#servererrors
+      - alert: TrafficSpike
+        expr: goa:rps > 40
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }} traffic is above the local capacity budget"
+          runbook: docs/INCIDENTS.md#trafficspike
+      - alert: LoadShedding
+        expr: increase(goa_shed_total[5m]) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} is shedding user traffic"
+          runbook: docs/INCIDENTS.md#loadshedding
+      - alert: InflightSaturated
+        expr: goa_inflight > 12
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} in-flight requests are near the process cap"
+          runbook: docs/INCIDENTS.md#inflightsaturated
       - alert: DatabasePoolBusy
         expr: goa_pool > 85
         for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} database pool is above 85%"
+          runbook: docs/INCIDENTS.md#databasepoolbusy
+      - alert: DatabasePoolHeadroom
+        expr: goa_pool > 70
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }} database pool has less than 30% headroom"
+          runbook: docs/INCIDENTS.md#databasepoolheadroom
+      - alert: WakeupQueueBacklog
+        expr: goa_wakeup_queue > 50
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: Messaging wakeup retries are backing up
+          runbook: docs/INCIDENTS.md#wakeupqueuebacklog
+      - alert: CircuitOpen
+        expr: goa_circuit_open == 1
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} has an open dependency circuit"
+          runbook: docs/INCIDENTS.md#circuitopen
       - alert: UnexpectedDisconnects
         expr: increase(goa_abnormal_total[5m]) > 10
+        labels: {severity: ticket}
+        annotations:
+          summary: Messaging sockets are dropping abnormally
+          runbook: docs/INCIDENTS.md#unexpecteddisconnects
       - alert: RedisUnavailable
         expr: goa_redis == 0
         for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} cannot reach the rate-limit store"
+          runbook: docs/INCIDENTS.md#redisunavailable
       - alert: ServiceUnavailable
         expr: probe_success == 0 or up == 0
         for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.instance }} is failing readiness or scrape"
+          runbook: docs/INCIDENTS.md#serviceunavailable
       - alert: WakeupsExhausted
         expr: increase(goa_dropped_total[5m]) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: A live wakeup expired after eight retries
+          runbook: docs/INCIDENTS.md#wakeupsexhausted
