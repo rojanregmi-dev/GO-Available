@@ -7,7 +7,7 @@ from django.test import TransactionTestCase
 from api.tests.test_discovery import listing_payload
 
 OLD = [("api", "0003_activity_waitlist")]
-NEW = [("api", "0004_listing_client_post_id_listing_create_fingerprint_and_more")]
+NEW = [("api", "0006_listing_image")]
 
 
 class LegacyPostMigrationTests(TransactionTestCase):

@@ -30,8 +30,13 @@ function mockRequests(t, respond) {
     const { method = "GET", body } = options;
     const headers = new Headers(options.headers);
     assert.equal(headers.get("Authorization"), "Bearer test");
-    if (body) assert.equal(headers.get("Content-Type"), "application/json");
-    calls.push({ url, method, headers, data: body && JSON.parse(body) });
+    if (typeof body === "string") assert.equal(headers.get("Content-Type"), "application/json");
+    calls.push({
+      url,
+      method,
+      headers,
+      data: typeof body === "string" ? JSON.parse(body) : body,
+    });
     return respond();
   });
   return calls;

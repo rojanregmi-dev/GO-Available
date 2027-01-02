@@ -1,14 +1,24 @@
+import mimetypes
 from uuid import UUID
 
 from django.conf import settings
+from django.http import FileResponse, Http404
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
-from rest_framework.decorators import api_view, authentication_classes, throttle_classes
+from PIL import Image, UnidentifiedImageError
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    parser_classes,
+    throttle_classes,
+)
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from api.auth import AuthenticationError, get_current_user_from_headers
 from api.party_identity import owned_payload
 from api.clock import now as clock_now
 from api.serializers import serialize_listing
+from api.models import Listing
 from api.services.listings import (
     close_listing,
     create_listing,
@@ -21,6 +31,9 @@ from api.services.listings import (
 )
 from api.throttles import ListingWriteThrottle
 from api.validation import ListingError
+
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+MAX_LISTING_IMAGE_BYTES = 2 * 1024 * 1024
 
 LISTING_SCHEMA = {
     "type": "object",
@@ -35,6 +48,7 @@ LISTING_SCHEMA = {
         "period": {"type": "string"},
         "theme": {"type": "string"},
         "photo": {"type": "string"},
+        "image_url": {"type": "string", "nullable": True},
         "latitude": {"type": "number"},
         "longitude": {"type": "number"},
         "distance_meters": {"type": "integer", "nullable": True},
@@ -214,7 +228,28 @@ def listing_item(request, listing_id):
             name="Idempotency-Key", type=UUID, location=OpenApiParameter.HEADER
         )
     ],
-    request={"application/json": {"type": "object"}},
+    request={
+        "application/json": {"type": "object"},
+        "multipart/form-data": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string", "format": "uuid"},
+                "title": {"type": "string"},
+                "mode": {"type": "string"},
+                "place": {"type": "string"},
+                "note": {"type": "string"},
+                "theme": {"type": "string"},
+                "photo": {"type": "string"},
+                "latitude": {"type": "number"},
+                "longitude": {"type": "number"},
+                "starts_at": {"type": "string", "format": "date-time"},
+                "ends_at": {"type": "string", "format": "date-time"},
+                "capacity": {"type": "integer"},
+                "filled_count": {"type": "integer"},
+                "image": {"type": "string", "format": "binary"},
+            },
+        },
+    },
     responses={
         201: LISTING_SCHEMA,
         400: OpenApiResponse(description="Invalid listing."),
@@ -227,6 +262,7 @@ def listing_item(request, listing_id):
 )
 @api_view(["POST"])
 @authentication_classes([])
+@parser_classes([JSONParser, MultiPartParser, FormParser])
 @throttle_classes([ListingWriteThrottle])
 def listing_create(request):
     viewer = _authenticated_user(request)
@@ -238,8 +274,10 @@ def listing_create(request):
             key = UUID(raw_key) if raw_key is not None else None
         except ValueError:
             return Response({"detail": "Idempotency-Key must be a UUID."}, status=400)
+        payload = _listing_write_payload(request)
+        image = _listing_image(request)
         listing = create_listing(
-            viewer.supabase_user_id, owned_payload(request), client_post_id=key
+            viewer.supabase_user_id, payload, client_post_id=key, image=image
         )
     except ListingError as exc:
         return _error(exc)
@@ -248,6 +286,25 @@ def listing_create(request):
         serialize_listing(listing, period_for(listing, current), None),
         status=201,
     )
+
+
+@extend_schema(
+    auth=[],
+    responses={
+        200: OpenApiResponse(description="Listing image."),
+        404: OpenApiResponse(description="Listing image not found."),
+    },
+)
+@api_view(["GET"])
+@authentication_classes([])
+def listing_image(request, listing_id):
+    listing = Listing.objects.filter(id=listing_id).first()
+    if listing is None or not listing.image:
+        raise Http404("Listing image not found.")
+    content_type = (
+        mimetypes.guess_type(listing.image.name)[0] or "application/octet-stream"
+    )
+    return FileResponse(listing.image.open("rb"), content_type=content_type)
 
 
 @extend_schema(
@@ -272,6 +329,41 @@ def listing_close(request, listing_id):
         return _error(exc)
     current = clock_now()
     return Response(serialize_listing(listing, period_for(listing, current), None))
+
+
+def _listing_write_payload(request):
+    payload = owned_payload(request)
+    payload.pop("image", None)
+    if request.content_type and "multipart/form-data" in request.content_type:
+        for name in ("latitude", "longitude"):
+            if payload.get(name) not in (None, ""):
+                try:
+                    payload[name] = float(payload[name])
+                except (TypeError, ValueError) as exc:
+                    raise ListingError(f"{name} must be a number.") from exc
+        for name in ("capacity", "filled_count"):
+            if payload.get(name) not in (None, ""):
+                try:
+                    payload[name] = int(payload[name])
+                except (TypeError, ValueError) as exc:
+                    raise ListingError(f"{name} must be a whole number.") from exc
+    return payload
+
+
+def _listing_image(request):
+    uploaded = request.FILES.get("image")
+    if uploaded is None:
+        return None
+    if uploaded.size > MAX_LISTING_IMAGE_BYTES:
+        raise ListingError("Post image must be 2 MB or smaller.")
+    if uploaded.content_type not in ALLOWED_IMAGE_TYPES:
+        raise ListingError("Use a JPEG, PNG, or WebP post image.")
+    try:
+        Image.open(uploaded).verify()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise ListingError("Use a JPEG, PNG, or WebP post image.") from exc
+    uploaded.seek(0)
+    return uploaded
 
 
 def _optional_float(raw, name):

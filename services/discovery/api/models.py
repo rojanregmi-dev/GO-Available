@@ -46,6 +46,7 @@ class Listing(models.Model):
     note = models.CharField(max_length=500, blank=True)
     theme = models.CharField(max_length=40, blank=True)
     photo = models.CharField(max_length=80, blank=True)
+    image = models.ImageField(upload_to="listings/", blank=True)
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     latitude = models.FloatField()
