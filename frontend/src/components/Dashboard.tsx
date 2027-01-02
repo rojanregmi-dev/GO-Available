@@ -10,6 +10,7 @@ import { authClient } from "../lib/auth";
 import { previewIdentity } from "../lib/previewIdentity";
 import { avatarSrc, ensureAccount, updateAccount, type GoAccount } from "../lib/account";
 import type { NoticeTarget } from "../lib/notifications";
+import { PoliciesPage, type PolicySection } from "../pages/PoliciesPage";
 import { BottomNavigation, type Tab } from "./BottomNavigation";
 import "./dashboard.css";
 import { LiveInbox, useLiveInbox } from "../hooks/useLiveInbox";
@@ -27,6 +28,7 @@ export function Dashboard({ session }: { session: Session | null }) {
   const [account, setAccount] = useState<GoAccount | null>(null);
   const [revision, setRevision] = useState(0);
   const [signOutError, setSignOutError] = useState(false);
+  const [policy, setPolicy] = useState<PolicySection | null>(null);
 
   useEffect(() => {
     if (!user || !token) {
@@ -133,6 +135,7 @@ export function Dashboard({ session }: { session: Session | null }) {
                 setConversationTarget(null);
                 setCommunityPeer(null);
                 setCommunityGroup(null);
+                setPolicy(null);
                 setTab("go");
               }}
             >
@@ -163,7 +166,10 @@ export function Dashboard({ session }: { session: Session | null }) {
                 className={`dashboard-icon-btn ${tab === "notifications" ? "is-active" : ""}`}
                 aria-label="Notifications"
                 aria-pressed={tab === "notifications"}
-                onClick={() => setTab("notifications")}
+                onClick={() => {
+                  setPolicy(null);
+                  setTab("notifications");
+                }}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
@@ -177,7 +183,10 @@ export function Dashboard({ session }: { session: Session | null }) {
                 type="button"
                 className={`dashboard-avatar ${tab === "profile" ? "is-active" : ""}`}
                 aria-label="Profile"
-                onClick={() => setTab("profile")}
+                onClick={() => {
+                  setPolicy(null);
+                  setTab("profile");
+                }}
               >
                 {photo ? <img src={photo} alt="" /> : initials(displayName)}
               </button>
@@ -190,7 +199,10 @@ export function Dashboard({ session }: { session: Session | null }) {
           </p>
         )}
         <main className="dashboard-content">
-          <div hidden={tab !== "go"}>
+          {policy ? (
+            <PoliciesPage section={policy} onBack={() => setPolicy(null)} onOpen={setPolicy} />
+          ) : null}
+          <div hidden={tab !== "go" || policy !== null}>
             <DiscoverPage
               active={tab === "go"}
               revision={revision}
@@ -199,7 +211,7 @@ export function Dashboard({ session }: { session: Session | null }) {
               onParty={showParty}
             />
           </div>
-          {tab === "available" && (
+          {tab === "available" && !policy && (
             <PostPage
               token={token}
               email={user?.email ?? ""}
@@ -211,7 +223,7 @@ export function Dashboard({ session }: { session: Session | null }) {
               }}
             />
           )}
-          {tab === "profile" && (
+          {tab === "profile" && !policy && (
             <ProfilePage
               userId={profileUserId}
               name={displayName}
@@ -221,11 +233,12 @@ export function Dashboard({ session }: { session: Session | null }) {
               onCreate={() => setTab("available")}
               token={token}
               onParty={showParty}
+              onOpenPolicies={setPolicy}
               account={account}
               onAccountChange={setAccount}
             />
           )}
-          {tab === "inbox" && (
+          {tab === "inbox" && !policy && (
             <MessagesPage
               key={`${partyTarget ?? ""}:${peerTarget ?? ""}:${conversationTarget ?? ""}`}
               token={token}
@@ -235,7 +248,7 @@ export function Dashboard({ session }: { session: Session | null }) {
               initialConversationId={conversationTarget}
             />
           )}
-          {tab === "notifications" && (
+          {tab === "notifications" && !policy && (
             <NotificationsPage
               token={token}
               items={notices.items}
@@ -244,7 +257,7 @@ export function Dashboard({ session }: { session: Session | null }) {
               onOpen={openNotice}
             />
           )}
-          {tab === "communities" && (
+          {tab === "communities" && !policy && (
             <CommunitiesPage
               key={`${communityPeer ?? ""}:${communityGroup ?? "directory"}`}
               token={token}
@@ -259,6 +272,7 @@ export function Dashboard({ session }: { session: Session | null }) {
         <BottomNavigation
           tab={tab}
           setTab={(next) => {
+            setPolicy(null);
             setPartyTarget(null);
             setPeerTarget(null);
             setConversationTarget(null);

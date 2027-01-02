@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { Dashboard } from "./components/Dashboard";
 import { HostedSignIn } from "./components/HostedSignIn";
+import { PoliciesPage, type PolicySection } from "./pages/PoliciesPage";
 import { authClient } from "./lib/auth";
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [policy, setPolicy] = useState<PolicySection | null>(null);
 
   useEffect(() => {
     if (!authClient) return;
@@ -14,6 +16,9 @@ export default function App() {
   }, []);
 
   const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).get("preview") === "discover";
+  if (policy && !session && !preview) {
+    return <PoliciesPage section={policy} onBack={() => setPolicy(null)} onOpen={setPolicy} />;
+  }
   if (session || preview) {
     return <Dashboard key={session?.user.id ?? "preview"} session={session} />;
   }
@@ -34,7 +39,9 @@ export default function App() {
           <p>Find people and plans that fit your free time.</p>
         </div>
       </header>
-      <HostedSignIn />
+      <div className="signin-panel">
+        <HostedSignIn onOpenPolicy={setPolicy} />
+      </div>
     </main>
   );
 }

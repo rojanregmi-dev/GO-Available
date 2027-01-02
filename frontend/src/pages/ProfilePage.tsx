@@ -13,6 +13,7 @@ import {
 } from "../lib/account";
 import { fetchProfileListings, listingPhotoSrc, type DiscoveryListing } from "../lib/discovery";
 import { listParties, type Party } from "../lib/parties";
+import type { PolicySection } from "./PoliciesPage";
 
 type AgendaItem = {
   id: string;
@@ -34,6 +35,7 @@ export function ProfilePage({
   onCreate,
   token,
   onParty,
+  onOpenPolicies,
   account,
   onAccountChange,
   isSelf = true,
@@ -47,6 +49,7 @@ export function ProfilePage({
   onCreate?: () => void;
   token?: string | null;
   onParty?: (id: string) => void;
+  onOpenPolicies?: (section: PolicySection) => void;
   account?: GoAccount | null;
   onAccountChange?: (account: GoAccount) => void;
   isSelf?: boolean;
@@ -480,6 +483,11 @@ export function ProfilePage({
             }
           />
         </div>
+      )}
+      {isSelf && onOpenPolicies && (
+        <button className="profile-policy-link" type="button" onClick={() => onOpenPolicies("privacy")}>
+          Privacy Policy, age, rules, and disclaimer
+        </button>
       )}
     </section>
   );
